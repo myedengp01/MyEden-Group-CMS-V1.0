@@ -7629,7 +7629,20 @@
   // positions, departments / centres and the signatory's name always print in capitals, however they were typed (stored values unchanged)
   const CAP_KEYS = new Set(['position', 'current_position', 'new_position', 'jd_title', 'department', 'current_department', 'new_department', 'jd_department', 'authorized_signatory']);
   const capField = (k, v) => (CAP_KEYS.has(k) ? UP(v) : v);
-  const fillTpl = (body, v) => String(body || '').replace(/\{\{([a-z0-9_]+)\}\}/g, (m, k) => (v[k] != null && String(v[k]).trim() !== '' ? String(capField(k, v[k])) : m));
+  // "{{al_taken}} days" with a value typed as "1 days" printed "1 days days" (v2026.11.30): when the template already says "days" after the
+  // placeholder, a value that is a number + "day(s)" keeps only the number, and 1 reads "1 day" (also "working" / "calendar" days)
+  const DAYS_AFTER = /^(\s+(?:working\s+|calendar\s+)?)days?\b/i;
+  const dayFill = (val, after) => {
+    const a = String(after || '').match(DAYS_AFTER); if (!a) return null;
+    const n = String(val).match(/^\s*([\d.,]+)\s*(?:(?:working|calendar)\s+)?day(?:s|\(s\))?\s*$/i) || String(val).match(/^\s*([\d.,]+)\s*$/);
+    if (!n) return null; const one = Number(n[1].replace(/,/g, '')) === 1;
+    return { text: n[1] + a[1] + (one ? 'day' : 'days'), eat: a[0].length };
+  };
+  const fillTpl = (body, v) => { const src = String(body || ''); let out = '', last = 0;
+    for (const m of src.matchAll(/\{\{([a-z0-9_]+)\}\}/g)) { const k = m[1], end = m.index + m[0].length; out += src.slice(last, m.index); last = end;
+      if (v[k] == null || String(v[k]).trim() === '') { out += m[0]; continue; }
+      const dd = dayFill(v[k], src.slice(end)); if (dd) { out += dd.text; last = end + dd.eat; } else out += String(capField(k, v[k])); }
+    return out + src.slice(last); };
   // Optional sections (v2026.11.09): [[IF key]] … [[END]] · [[IFNOT key]] … [[END]] · [[IF key=value]] … [[END]].
   // A marker alone on its line (or Word paragraph) starts / ends a block; a marker followed by text covers only that line / paragraph.
   // Yes = yes / y / true / 1. Sections can be nested. Markers never reach the letter.
@@ -7946,7 +7959,9 @@
           lines.slice(1).forEach((ln) => { const c = tmpl.cloneNode(true); shape(c, ln); after.parentNode.insertBefore(c, after.nextSibling); after = c; });
           return 1;
         }
-        const ranges = [...text.matchAll(/\{\{([a-z0-9_]+)\}\}/g)].map((m) => { const v = values[m[1]]; return { start: m.index, end: m.index + m[0].length, text: v != null && String(v).trim() !== '' ? String(capField(m[1], v)) : `[${labelOf(m[1])}]` }; });
+        const ranges = [...text.matchAll(/\{\{([a-z0-9_]+)\}\}/g)].map((m) => { const v = values[m[1]]; const end = m.index + m[0].length;
+          const dd = v != null && String(v).trim() !== '' ? dayFill(v, text.slice(end)) : null; if (dd) return { start: m.index, end: end + dd.eat, text: dd.text };
+          return { start: m.index, end, text: v != null && String(v).trim() !== '' ? String(capField(m[1], v)) : `[${labelOf(m[1])}]` }; });
         if (!ranges.length) return 0; W.splice(p, ranges);
         // typed line breaks become Word line breaks
         W.texts(p).filter((n) => n.textContent.includes('\n')).forEach((n) => { const bits = n.textContent.split(/\r?\n/);
