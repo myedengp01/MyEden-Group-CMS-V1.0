@@ -734,3 +734,66 @@ include the claimant's name and the claim month where there is one.
   `otcfPrint` / `mtcfPrint` / `tecPrint` (My Claims and claim pages), `prPrint` and `claim-pdf.js`. Comparison PDF sent 27 Nov 2026 08:57.
   Known: self-service views do not carry the approval token (removed earlier on purpose), so a claimant's own printout leaves
   Signature / Approval Token empty; SCF bank account shows masked (••••1234) in self-service.
+
+## PRI-031 · Finance: bills & commitments, tenancies, hire purchase and loans — recorded 2026-11-30
+CLC 30 Nov 2026 (pri, ebp; decide later): bring the "Cost and Expenses" checklist (2022–2026 monthly ticks: ~15 rentals, 14 TNB, 14 SAJ,
+11 internet / telco, 3 mobile lines, 4 car hire purchase, housing and other loans) into the CMS with proper accounting.
+- **Proposed:** new **Finance** menu group. *Bills & Commitments* (payee, type, company, centre, account no. masked, billing cycle, due day,
+  fixed / variable amount, paid-from bank, start / end, contract file); *Monthly Checklist* replacing the ticks (due / paid / overdue,
+  actual amount for TNB / SAJ, paid date, reference, bill and receipt photos, reminder before the due day); *Premises & Tenancies*
+  (landlord, rent, deposits, tenancy dates, renewal reminder, stamp duty, 8 % rental service tax if charged); *Hire Purchase & Loans*
+  (amount, term, rate, instalment, interest / principal schedule, balance owed, current vs non-current at year end, linked vehicle with
+  road tax / insurance / Puspakom); reports (cost per centre / company, trends, budget vs actual). Payments post to the existing
+  double-entry books with account codes per company; export for SQL Account (stays the main accounting book). Own Finance permissions.
+- **Open questions:** personal lines (A0906, housing loans, Unifi under CLC's name) kept as *Personal — not company books* or left out;
+  SQL Account as the main book + its chart of accounts; build order. Bank account numbers only in the private database, never the repo.
+
+## PRI-032 · Students and families, registration and indemnity forms — recorded 2026-11-30
+CLC 30 Nov 2026 (pri, ebp): a students database with parents' details, a student registration form and an indemnity form.
+- **Proposed:** student, parents / guardians, authorised pick-up persons (photo), emergency contacts, siblings, centre / class / programme
+  (TASKA, TADIKA, tuition, enrichment, camp); medical / allergy under its own permission; online registration by link (like Apply Now) with
+  MyKid / birth certificate and immunisation record; parent-signed indemnity and consent forms (photos, medical treatment, outings,
+  PDPA consent) kept with the student; CSV / Excel import and export. TEC student lists and Happy Dino camp students to come from here later.
+- **Open decision:** children's data inside the CMS (one login, own locked section; changes the "CMS keeps no children's names" rule of
+  PRI-022) or a separate app and database connected to the CMS. Recommended: inside the CMS, after PRI-036 and paid-plan backups.
+
+## PRI-033 · Student fees and collection — recorded 2026-11-30
+CLC 30 Nov 2026 (pri): all fees and collections, with import / export CSV and Excel.
+- **Proposed:** fee list per programme (registration, deposit, monthly, materials, meals, transport, enrichment); monthly invoices,
+  discounts (sibling, early bird), receipts, payments (cash, transfer, DuitNow QR / FPX via a gateway later), outstanding and ageing,
+  reminders, deposit refund on withdrawal; postings to the books. Checked 30 Nov 2026: service tax on education applies only to private
+  schools / preschools above RM60,000 a student a year (not our fees); e-invoice mandatory threshold raised to RM3 million from
+  1 Sep 2026 — build e-invoice-ready, each company's turnover decides.
+
+## PRI-034 · Student registration / attendance app — recorded 2026-11-30
+CLC 30 Nov 2026 (pri): an app for student check-in / check-out.
+- **Proposed:** QR or PIN at a centre tablet (parent or teacher), check that the collector is an authorised pick-up person, absence
+  alerts to parents, staff-to-child ratio per class; shared design with the staff attendance app (PRI-012).
+
+## PRI-035 · Sales, student retention and centre reports for teachers and management — recorded 2026-11-30
+CLC 30 Nov 2026 (pri): monthly sales, student retention, etc.
+- **Proposed:** fees invoiced vs collected by month / centre / company / teacher (tuition from TEC); enrolment, new, withdrawals with
+  reasons, retention / churn by month, length of stay; occupancy vs licensed capacity; collection rate and overdue; centre profit
+  (fees − payroll cost − premises / utilities / HP, from PRI-031); enquiry → visit → trial → enrolled; feeds the new KPI method (PRI-016).
+
+## PRI-036 · Data protection (PDPA) pack — recorded 2026-11-30
+Suggested 30 Nov 2026 (research). Amended PDPA: a data protection officer (DPO) is required from 1 Jun 2025 and personal data breaches
+must be reported to the Commissioner within 72 hours. Proposed: DPO record, register of data held, consent records (parents, staff),
+retention policy, access log, breach-report page with the 72-hour clock. To be in place before student data (PRI-032). Also: move the
+database to a paid plan with daily backups before fees and children's data go in.
+
+## PRI-037 · Licences and compliance calendar — recorded 2026-11-30
+Suggested 30 Nov 2026. Renewal reminders and copies: TASKA registration (JKM), Tadika permit (KPM), Bomba certificate, council business
+and signboard licences, insurance (fire, public liability, student accident), food-handler / typhoid records, vehicle road tax and insurance.
+
+## PRI-038 · Incident and accident reports — recorded 2026-11-30
+Suggested 30 Nov 2026. Child injuries, illness at the centre and medication given, with staff statement, photos, parent notification and
+sign-off, follow-up actions; reports by centre.
+
+## PRI-039 · Enquiries tracker (parents) — recorded 2026-11-30
+Suggested 30 Nov 2026. Parent enquiries, centre visits, trial classes and follow-ups per centre, converting to a registration (PRI-032);
+feeds the enquiry-to-enrolment report (PRI-035).
+
+## PRI-040 · Premises maintenance, parent feedback and announcements — recorded 2026-11-30
+Suggested 30 Nov 2026. Repair requests and servicing (aircon etc.) with a fixed-asset list per centre; parent feedback surveys (already a
+KPI item); announcements to parents, with WhatsApp sending later together with PRI-015.
