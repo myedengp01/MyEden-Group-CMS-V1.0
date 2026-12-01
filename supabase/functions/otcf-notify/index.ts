@@ -1,4 +1,5 @@
 // MyEden Group CMS V1.0 · otcf-notify (PRI-025, v2026.11.20) — Overtime Claim (OTCF) emails, sent from the CMS's point of view.
+// (v2026.12.01: + "returned" — Return for changes)
 // POST { event: "submitted" | "approved" | "disapproved", submission_id } from the CMS or the old form app.
 //   submitted   -> the people whose CMS role may approve OTCF for that company (never the claimant; Directors only when the
 //                  claimant is a Super Admin / Admin / Director), with a link that opens the claim in the CMS Action Center
@@ -35,7 +36,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   try {
     const { event, submission_id } = await req.json();
-    if (!["submitted", "approved", "disapproved"].includes(event) || !submission_id) return out({ error: "Missing or unknown event" }, 400);
+    if (!["submitted", "approved", "disapproved", "returned"].includes(event) || !submission_id) return out({ error: "Missing or unknown event" }, 400);
     const { data: s, error } = await admin.from("otcf_submissions").select("*").eq("id", submission_id).single();
     if (error || !s) return out({ error: "Submission not found" }, 404);
     const { data: who, error: werr } = await admin.rpc("cms_claim_mail_info", { p_form: FORM, p_id: submission_id });
@@ -56,6 +57,12 @@ Deno.serve(async (req) => {
       const pdf = s.pdf_url ? `<p><a href="${s.pdf_url}">📄 Download the signed claim PDF</a> (link valid 30 days)</p>` : "";
       await send([who.claimant_email], `Your overtime claim has been approved: ${s.serial_no}`,
         `<p>Hello ${esc(name)},</p><p>Your overtime claim has been approved by ${esc(s.approved_by_name || "your approver")}.</p>${head}${pdf}${link("me/claims", "See it in My Claims")}${foot}`);
+      return out({ ok: true });
+    }
+    if (event === "returned") {
+      if (s.status !== "draft" || !s.revision_required) return out({ warning: "Claim is not returned for changes" });
+      await send([who.claimant_email], `Your overtime claim was returned for changes: ${s.serial_no}`,
+        `<p>Hello ${esc(name)},</p><p>Your overtime claim was returned for changes by ${esc(s.revision_returned_by_name || "your approver")}.</p><p><b>What to change:</b> ${esc(s.revision_reason || "")}</p>${head}${link("me/claims", "Change it and send it again")}${foot}`);
       return out({ ok: true });
     }
     const reason = s.disapproval_reason ? `<p><b>Reason:</b> ${esc(s.disapproval_reason)}</p>` : "";

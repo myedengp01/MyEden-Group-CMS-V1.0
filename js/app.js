@@ -1146,7 +1146,7 @@
   }
 
   // ================================================================ CLAIMS (Phase 1)
-  const STAGES = [['approval', 'Waiting for approval'], ['processing', 'Ready to process'], ['payment', 'Waiting for payment'], ['paid', 'Paid'], ['disapproved', 'Disapproved']];
+  const STAGES = [['approval', 'Waiting for approval'], ['returned', 'Returned for changes'], ['processing', 'Ready to process'], ['payment', 'Waiting for payment'], ['paid', 'Paid'], ['disapproved', 'Disapproved']];
   const WAITING = ['approval', 'processing', 'payment'];
   const FORM_APP = { scf: 'MEG-SCF', otcf: 'MEG-OTCF', mtcf: 'MEG-MTCF', tec: 'MEG-TEC', 'tec-v2': 'MEG-TEC-V2', prfaf: 'MEG-PRFAF' };
   const stageTag = (c) => `<span class="st st-${esc(c.stage)}">${esc(c.display_status)}</span>`;
@@ -1404,7 +1404,8 @@
     $('[data-back]', ov).addEventListener('click', done); $('[data-print]', ov).addEventListener('click', () => window.print());
   }
 
-  const DECIDABLE = ['otcf', 'mtcf', 'tec', 'tec-v2'];
+  const DECIDABLE = ['scf', 'otcf', 'mtcf', 'tec', 'tec-v2'];
+  const RETURNABLE = ['scf', 'otcf', 'mtcf', 'tec-v2'];   // Return for changes (v2026.12.01): the claimant corrects the claim and sends it again
   // "your claim has been paid" email to the claimant (SCF; v2026.11.07). The payment stands even if the email fails.
   const claimPaidMail = (form, id) => { if (form === 'scf') API.sb().functions.invoke('scf-notify', { body: { event: 'paid', submission_id: id } }).catch(() => {}); };
   const isDirector = () => (state.access?.roles || []).some((r) => r.code === 'director');
@@ -1425,18 +1426,18 @@
   // approve / disapprove / mark as done, then the signed PDF and the claimant notification, exactly as the form apps do
   async function decideClaim(form, id, dec, reason, log) {
     const r = await API.rpc('cms_claim_decide', { p_form: form, p_id: id, p_decision: dec, p_reason: reason || null });
-    log(dec === 'approve' ? 'Approved' : dec === 'done' ? 'Marked as done' : 'Disapproved', 'ok');
+    log(dec === 'approve' ? 'Approved' : dec === 'done' ? 'Marked as done' : dec === 'return' ? 'Returned to the claimant for changes' : 'Disapproved', 'ok');
     let pdf = null;
-    if (window.CMS_CLAIM_PDF.supported(form) && (dec === 'approve' || form === 'otcf')) {
+    if (dec !== 'return' && window.CMS_CLAIM_PDF.supported(form) && (dec === 'approve' || form === 'otcf')) {
       try {
         log('Creating the signed PDF…');
         pdf = await window.CMS_CLAIM_PDF.makePdf(form, r, dec);
         if (pdf) { await window.CMS_CLAIM_PDF.savePdf(form, id, pdf.blob, pdf.fileName); log('Signed PDF saved to the claim', 'ok'); }
       } catch (e) { pdf = null; log(`PDF not created (${e.message}). The decision stands; use Print / PDF in the claim to print it.`, 'err'); }
     }
-    if (form === 'otcf' || form === 'mtcf') {
+    if (form === 'otcf' || form === 'mtcf' || form === 'scf') {
       try {
-        const { error } = await API.sb().functions.invoke(`${form}-notify`, { body: { event: dec === 'approve' ? 'approved' : 'disapproved', submission_id: id } });
+        const { error } = await API.sb().functions.invoke(`${form}-notify`, { body: { event: dec === 'approve' ? 'approved' : dec === 'return' ? 'returned' : 'disapproved', submission_id: id } });
         if (error) throw error;
         log('Claimant notified', 'ok');
       } catch (e) {
@@ -1468,11 +1469,11 @@
           const canPro = d.can_edit && row.processing_eligible; const paid = row.payment_status === 'done';
           box.innerHTML = `
             <div class="claim-top">${stageTag(row)}<span class="claim-amt">${fmtAmt(row)}</span>
-              <span class="muted">${esc(row.claimant_name || '')}${d.person ? ` · <a href="#/people?q=${encodeURIComponent(d.person.employee_id || row.claimant_name)}" data-x>${esc(d.person.employee_id || 'Employee Master')}</a>` : ' · not matched to the Employee Master'} · ${esc(d.company_code ? coShort(d.company_code) : '—')}</span></div>
+              <span class="muted">${esc(row.claimant_name || '')}${d.person ? ` · <a href="#/people?q=${encodeURIComponent(d.person.employee_id || row.claimant_name)}" data-x>${esc(d.person.employee_id || 'Employee Master')}</a>` : ' · not matched to the Employee Master'} · ${esc(d.company_code ? coShort(d.company_code) : '—')}</span>${(() => { const typed = c.claimed_by || c.claimant_name || c.emp_name || c.teacher_name || ''; return d.person && typed && typed.trim().toUpperCase() !== String(d.person.name || '').trim().toUpperCase() ? `<small class="sub">Name on form: ${esc(typed)}</small>` : ''; })()}</div>
             ${row.stage === 'approval' ? (d.is_mine ? `<div class="claim-note">${icon('shield')}<div><b>Your own claim</b><p>Someone else must decide this claim${d.needs_director ? ': the CEO / a Director' : ''}.</p></div></div>`
               : d.needs_director && !d.is_director ? `<div class="claim-note">${icon('shield')}<div><b>Waiting for CEO / Director</b><p>This claim was submitted by a Super Admin or Admin, so only the CEO / a Director can approve or disapprove it.</p></div></div>`
               : d.can_approve && DECIDABLE.includes(form) ? `<div class="claim-note decide">${icon('check-circle')}<div><b>Waiting for ${form.startsWith('tec') ? 'you to mark it as done' : 'your decision'}</b><p>${form.startsWith('tec') ? 'Recorded with your name and the time, as in MEG-TEC.' : `Approving records your name, the time and an approval code, creates the signed PDF (the same one ${esc(app)} makes) and emails the claimant.`}</p></div>
-                <div class="decide-btns">${form.startsWith('tec') ? '<button type="button" class="btn primary sm" data-act="done">Mark as done</button>' : '<button type="button" class="btn ghost sm" data-act="disapprove">Disapprove</button><button type="button" class="btn primary sm" data-act="approve">Approve</button>'}</div></div>
+                <div class="decide-btns">${d.can_return && RETURNABLE.includes(form) ? '<button type="button" class="btn ghost sm" data-act="return">Return for changes</button>' : ''}${form.startsWith('tec') ? '<button type="button" class="btn primary sm" data-act="done">Mark as done</button>' : '<button type="button" class="btn ghost sm" data-act="disapprove">Disapprove</button><button type="button" class="btn primary sm" data-act="approve">Approve</button>'}</div></div>
                 <div class="decide-log" hidden></div>`
               : `<div class="claim-note">${icon('check-circle')}<div><b>Waiting for approval</b><p>${form === 'prfaf' ? `Approve PRFAF requests in ${esc(app)}: approving there also sets up the fund release.` : `Your CMS role does not include approving this form.`}</p></div>${d.app_link ? `<a class="btn primary sm" href="${esc(d.app_link)}" target="_blank" rel="noopener">Review in ${esc(app)}</a>` : ''}</div>`) : ''}
             ${c.pdf_url ? `<p class="small"><a href="${esc(c.pdf_url)}" target="_blank" rel="noopener">${icon('download')} Signed PDF</a> <span class="muted">(link valid 30 days from the decision)</span></p>` : ''}
@@ -1481,7 +1482,7 @@
                 ${row.processing_eligible ? `<div class="checks col">${[['d', 'documents_checked', 'Documents checked'], ['s', 'supporting_docs_checked', 'Supporting documents checked'], ['p', 'payment_process_checked', 'Payment process checked'], ['f', 'fully_processed', 'Fully processed']].map(([k, f2, l]) => `<label><input type="checkbox" data-pc="${k}" ${p[f2] ? 'checked' : ''} ${canPro ? '' : 'disabled'}> ${l}</label>`).join('')}</div>
                   ${p.processed_by_name ? `<p class="muted small">Processed by ${esc(p.processed_by_name)} · ${dtShort(p.processed_at)}</p>` : ''}
                   ${canPro ? '<button type="button" class="btn sm primary" data-act="process">Save checklist</button>' : '<p class="muted small">Your CMS role can view this but not change it.</p>'}`
-                  : `<p class="muted small">${row.stage === 'disapproved' ? 'Disapproved claims are not processed.' : 'Becomes available once the claim is approved.'}</p>`}
+                  : `<p class="muted small">${row.stage === 'disapproved' ? 'Disapproved claims are not processed.' : row.stage === 'returned' ? 'Returned to the claimant for changes. It comes back for approval when they send it again.' : 'Becomes available once the claim is approved.'}</p>`}
               </section>
               <section><h4>Payment</h4>
                 ${!row.supports_payment ? '<p class="muted small">This form has no payment step.</p>'
@@ -1506,9 +1507,14 @@
             const act = b.dataset.act;
             if (act === 'print') { b.disabled = true; try { await claimPrint(form, c, d.company_code, row.serial_no); } catch (x) { toast(x.message, 'err'); } b.disabled = false; return; }
             const run = async (fn, msg) => { b.disabled = true; b.classList.add('busy'); try { await fn(); changed = true; toast(msg); await load(); } catch (x) { toast(x.message, 'err'); b.disabled = false; b.classList.remove('busy'); } };
-            if (act === 'approve' || act === 'disapprove' || act === 'done') {
+            if (act === 'approve' || act === 'disapprove' || act === 'done' || act === 'return') {
               let reason = null;
-              if (act === 'disapprove') {
+              if (act === 'return') {
+                const okR = await modal({ title: `Return ${row.serial_no} for changes`, ok: 'Return for changes',
+                  body: `<p class="small muted">The claim goes back to the claimant as a draft. They correct it in My Claims and send it again; it then waits for approval again.</p><label class="fld"><span>What to change (the claimant sees this)</span><textarea name="reason" rows="3" maxlength="1000" required class="ta" placeholder="e.g. Attach the receipts for items 1–3"></textarea></label>`,
+                  onOk: (f) => { reason = f.reason.value.trim(); if (!reason) throw new Error('Say what the claimant should change.'); } });
+                if (!okR) return;
+              } else if (act === 'disapprove') {
                 const okR = await modal({ title: `Disapprove ${row.serial_no}`, ok: 'Disapprove', danger: true,
                   body: `<label class="fld"><span>Reason (the claimant sees this)</span><textarea name="reason" rows="3" maxlength="1000" required class="ta"></textarea></label>`,
                   onOk: (f) => { reason = f.reason.value.trim(); if (!reason) throw new Error('Give a reason for disapproving.'); } });
@@ -1522,7 +1528,7 @@
               const log = (m, tone) => { logEl.insertAdjacentHTML('beforeend', `<div class="lg ${tone || ''}">${icon(tone === 'ok' ? 'check-circle' : tone === 'err' ? 'x' : 'clock')}<span>${esc(m)}</span></div>`); };
               try {
                 const res = await decideClaim(form, id, act, reason, log); changed = true;
-                toast(act === 'approve' ? 'Approved' : act === 'done' ? 'Marked as done' : 'Disapproved');
+                toast(act === 'approve' ? 'Approved' : act === 'done' ? 'Marked as done' : act === 'return' ? 'Returned for changes' : 'Disapproved');
                 if (res.pdf) { const url = URL.createObjectURL(res.pdf.blob); logEl.insertAdjacentHTML('beforeend', `<a class="btn sm" href="${url}" download="${esc(res.pdf.fileName)}">${icon('download')}Download the PDF</a>`); }
                 setTimeout(load, res.pdf ? 2500 : 900);
               } catch (x) { log(x.message, 'err'); $$('.decide-btns button', box).forEach((y) => { y.disabled = false; }); }
@@ -1615,7 +1621,7 @@
       const sorts = { new: (a, b) => at(b) - at(a), old: (a, b) => at(a) - at(b), amt: (a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0), name: (a, b) => String(a.claimant_name).localeCompare(String(b.claimant_name)) };
       return list.sort(sorts[f.sort] || sorts.new);
     }
-    const nextStep = (r) => canDecide(r) ? (r.form_code.startsWith('tec') ? 'Mark as done' : 'Approve / disapprove') : canProcess(r) ? 'Process (P/AC checklist)' : canPay(r) ? 'Mark as paid' : '';
+    const nextStep = (r) => canDecide(r) ? (r.form_code.startsWith('tec') ? 'Mark as done' : 'Approve / disapprove / return') : canProcess(r) ? 'Process (P/AC checklist)' : canPay(r) ? 'Mark as paid' : '';
     function drawBody() {
       const body = $('#ac-body', el);
       if (f.tab === 'other') {
@@ -4671,7 +4677,8 @@
             <label class="fld"><span>Department</span><input type="text" data-h="department" value="${esc(D.department)}" maxlength="120"></label>
             <label class="fld"><span>Designation</span><input type="text" data-h="designation" value="${esc(D.designation)}" maxlength="120"></label>
           </div>
-          <p class="small muted">Serial no. <code id="ot-serial">${esc(row?.serial_no || 'given when first saved')}</code> · <span id="ot-st">${id ? 'Saved' : 'Not saved yet'}</span></p></section>
+          <p class="small muted">Serial no. <code id="ot-serial">${esc(row?.serial_no || 'given when first saved')}</code> · <span id="ot-st">${id ? 'Saved' : 'Not saved yet'}</span></p>
+          ${row?.revision_required && row?.revision_reason ? `<div class="warn-box small"><b>Returned for changes${row.revision_returned_by_name ? ` by ${esc(row.revision_returned_by_name)}` : ''}:</b> ${esc(row.revision_reason)} Correct the claim and send it again.</div>` : ''}</section>
         <div id="ot-lines">${D.entries.map(entryHtml).join('') || '<p class="muted small">No overtime added yet.</p>'}</div>
         <div class="btn-row"><button type="button" class="btn" data-add>${icon('plus')}Add overtime</button></div>
         <div id="ot-warn"></div>
@@ -4727,7 +4734,7 @@
   function otcfPrint(el, r, back) {
     if (formPrint(el, 'otcf', r, back)) return;
     const items = (r.line_items || []).filter((x) => x.from || x.to || x.remarks || parseFloat(x.actualHrs) > 0);
-    const st = { draft: 'Draft (not submitted)', submitted: 'Waiting for approval', approved: `Approved${r.approved_by_name ? ` by ${r.approved_by_name}` : ''}`, disapproved: `Not approved${r.disapproval_reason ? `: ${r.disapproval_reason}` : ''}` }[r.status] || r.status;
+    const st = { draft: r.revision_required ? `Returned for changes${r.revision_reason ? `: ${r.revision_reason}` : ''}` : 'Draft (not submitted)', submitted: 'Waiting for approval', approved: `Approved${r.approved_by_name ? ` by ${r.approved_by_name}` : ''}`, disapproved: `Not approved${r.disapproval_reason ? `: ${r.disapproval_reason}` : ''}` }[r.status] || r.status;
     const sheet = `<section class="sheet scf-sheet"><div class="scf-ph"><div><h2>OVERTIME CLAIM FORM (OTCF)</h2><p>${esc(r.company_code)} · ${esc(MONTHS[(r.month || 1) - 1])} ${esc(r.year)}</p></div><div class="scf-sn"><code>${esc(r.serial_no)}</code><small>${esc(r.submission_date || '')}</small></div></div>
         <dl class="scf-kv"><div><dt>Name</dt><dd>${esc(r.emp_name)}</dd></div><div><dt>Department / designation</dt><dd>${esc([r.department, r.designation].filter(Boolean).join(' · ') || '—')}</dd></div>
           <div><dt>Working hours</dt><dd>${esc(r.working_hour_from || '')} – ${esc(r.working_hour_to || '')}</dd></div><div><dt>Status</dt><dd>${esc(st)}</dd></div></dl>
@@ -4796,7 +4803,8 @@
           <div class="scf-g">${C.companies.length > 1 ? `<label class="fld wide"><span>Company</span><select data-h="company">${C.companies.map((c) => `<option value="${esc(c.code)}" ${c.code === D.company ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>`
             : `<div class="fld wide"><span>Company</span><b>${esc(C.companies[0]?.name || C.company)}</b></div>`}</div>
           <p class="small">Rate: <b>${money(rate())}</b> per km (set by HR for the company).${rate() ? '' : ' <span class="bad-txt">No rate set yet: ask HR.</span>'}</p>
-          <p class="small muted">Serial no. <code id="mt-serial">${esc(row?.serial_no || 'given when first saved')}</code> · <span id="mt-st">${id ? 'Saved' : 'Not saved yet'}</span></p></section>
+          <p class="small muted">Serial no. <code id="mt-serial">${esc(row?.serial_no || 'given when first saved')}</code> · <span id="mt-st">${id ? 'Saved' : 'Not saved yet'}</span></p>
+          ${row?.revision_required && row?.revision_reason ? `<div class="warn-box small"><b>Returned for changes${row.revision_returned_by_name ? ` by ${esc(row.revision_returned_by_name)}` : ''}:</b> ${esc(row.revision_reason)} Correct the claim and send it again.</div>` : ''}</section>
         <datalist id="mt-places">${(C.places || []).map((s) => `<option value="${esc(s)}">`).join('')}</datalist>
         <div>${D.trips.map(tripHtml).join('')}</div>
         <div class="btn-row"><button type="button" class="btn" data-add>${icon('plus')}Add a trip</button></div>
@@ -4849,7 +4857,7 @@
   }
   function mtcfPrint(el, r, back) {
     if (formPrint(el, 'mtcf', r, back)) return;
-    const st = { draft: 'Draft (not submitted)', submitted: 'Waiting for approval', approved: `Approved${r.approved_by_name ? ` by ${r.approved_by_name}` : ''}`, disapproved: `Not approved${r.disapproval_reason ? `: ${r.disapproval_reason}` : ''}` }[r.status] || r.status;
+    const st = { draft: r.revision_required ? `Returned for changes${r.revision_reason ? `: ${r.revision_reason}` : ''}` : 'Draft (not submitted)', submitted: 'Waiting for approval', approved: `Approved${r.approved_by_name ? ` by ${r.approved_by_name}` : ''}`, disapproved: `Not approved${r.disapproval_reason ? `: ${r.disapproval_reason}` : ''}` }[r.status] || r.status;
     const sheet = `<section class="sheet scf-sheet"><div class="scf-ph"><div><h2>MILEAGE TRACKING &amp; CLAIM FORM (MTCF)</h2><p>${esc(r.company_code)}</p></div><div class="scf-sn"><code>${esc(r.serial_no)}</code><small>${esc(r.date_of_claim || '')}</small></div></div>
         <dl class="scf-kv"><div><dt>Claimant</dt><dd>${esc(r.claimant_name)}</dd></div><div><dt>Period</dt><dd>${dShort(r.start_date)} – ${dShort(r.end_date)}</dd></div>
           <div><dt>Rate</dt><dd>RM ${m2(r.rate_rm_per_km)} per km</dd></div><div><dt>Status</dt><dd>${esc(st)}</dd></div></dl>
@@ -4951,7 +4959,8 @@
           <div class="scf-g"><label class="fld tec-my"><span>Company</span><select data-h="company">${C.companies.map((c) => `<option value="${esc(c.code)}" ${c.code === D.company ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
             <div class="fld tec-my"><span>Month of</span><span class="tec-time"><select data-h="month" aria-label="Month">${MONTHS.map((m, i) => `<option value="${i + 1}" ${i + 1 === D.month ? 'selected' : ''}>${m}</option>`).join('')}</select><select data-h="year" aria-label="Year">${yrs.map((y) => `<option ${y === D.year ? 'selected' : ''}>${y}</option>`).join('')}</select></span></div></div>
           <div class="btn-row">${C.templates.length ? `<label class="fld inline"><span>Template</span><select data-tpl><option value="">Load a saved class list…</option>${C.templates.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select></label>` : ''}<button type="button" class="btn sm ghost" data-tsave title="Save the courses and students (without the days) to load next month">Save as template</button></div>
-          <p class="small muted">Serial no. per course, given when first saved · <span id="tc-st">${id ? 'Saved' : 'Not saved yet'}</span></p></section>
+          <p class="small muted">Serial no. per course, given when first saved · <span id="tc-st">${id ? 'Saved' : 'Not saved yet'}</span></p>
+          ${row?.revision_required && row?.revision_reason ? `<div class="warn-box small"><b>Returned for changes${row.revision_returned_by_name ? ` by ${esc(row.revision_returned_by_name)}` : ''}:</b> ${esc(row.revision_reason)} Correct the claim and send it again.</div>` : ''}</section>
         <div>${D.pages.map(pageHtml).join('')}</div>
         <div class="btn-row"><button type="button" class="btn" data-addp>${icon('plus')}Add a course page</button></div>
         <section class="card scf-foot"><div id="tc-sum">${sumHtml()}</div>
@@ -5029,7 +5038,7 @@
   function tecPrint(el, r, back) {
     if (formPrint(el, 'tec', r, back)) return;
     const pages = r.pages || [];
-    const st = { draft: 'Draft (not submitted)', submitted: 'With the PIC', done: `Checked${r.done_by_name ? ` by ${r.done_by_name}` : ''}` }[r.status] || r.status;
+    const st = { draft: r.revision_required ? `Returned for changes${r.revision_reason ? `: ${r.revision_reason}` : ''}` : 'Draft (not submitted)', submitted: 'With the PIC', done: `Checked${r.done_by_name ? ` by ${r.done_by_name}` : ''}` }[r.status] || r.status;
     const per = new Map(); pages.forEach((p) => per.set(p.course_name, (per.get(p.course_name) || 0) + 1));
     const seen = new Map();
     const sheets = pages.map((p, i) => {
@@ -9660,12 +9669,12 @@
       const C = D.claims.filter((c) => coOk(c.co) && c.sub && c.sub >= from && c.sub <= to);
       if (!D.claims.length) { box.innerHTML = '<section class="card"><div class="empty"><p>No claims you can view</p></div></section>'; return; }
       const FORM = (c) => (c.form === 'tec' || c.form === 'tec-v2' ? 'tec' : c.form); const FL = { scf: 'Staff claims (SCF)', mtcf: 'Mileage (MTCF)', tec: 'Teacher tuition (TEC)', prfaf: 'Purchase & funding (PRFAF)' };
-      const rm = C.filter((c) => c.unit === 'RM' && c.stage !== 'disapproved'); const ot = C.filter((c) => c.form === 'otcf' && c.stage !== 'disapproved');
+      const rm = C.filter((c) => c.unit === 'RM' && !['disapproved', 'returned'].includes(c.stage)); const ot = C.filter((c) => c.form === 'otcf' && !['disapproved', 'returned'].includes(c.stage));
       const forms = Object.keys(FL).filter((k) => rm.some((c) => FORM(c) === k));
       const formColor = (k) => `var(--vz-${forms.indexOf(k) + 1})`;
       const series = forms.map((k) => ({ key: k, label: FL[k], values: M.map((m) => rm.filter((c) => FORM(c) === k && c.sub.slice(0, 7) === m).reduce((a, c) => a + Number(c.amt || 0), 0)) }));
       const sum = (xs) => xs.reduce((a, c) => a + Number(c.amt || 0), 0);
-      const ST = [['approval', 'Waiting for approval'], ['processing', 'Ready to process'], ['payment', 'Waiting for payment'], ['paid', 'Paid'], ['closed', 'Closed'], ['disapproved', 'Disapproved']];
+      const ST = [['approval', 'Waiting for approval'], ['returned', 'Returned for changes'], ['processing', 'Ready to process'], ['payment', 'Waiting for payment'], ['paid', 'Paid'], ['closed', 'Closed'], ['disapproved', 'Disapproved']];
       const all = C.filter((c) => c.unit === 'RM'); const waiting = rm.filter((c) => ['approval', 'processing', 'payment'].includes(c.stage));
       const byCo = used.filter((c) => f.co === 'all' || c === f.co).map((c) => ({ label: coName(c), value: sum(rm.filter((x) => x.co === c)), color: colors(c) })).filter((r) => r.value > 0);
       CSV.claims = [['Form', 'Company', 'Submitted', 'Amount', 'Unit', 'Stage', 'Paid on'], ...C.map((c) => [c.label, c.co ? coName(c.co) : '', c.sub, c.amt, c.unit, c.stage, c.paid || ''])];
