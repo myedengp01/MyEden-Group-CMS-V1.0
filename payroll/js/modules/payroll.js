@@ -163,6 +163,14 @@ async function renderRun(el, ctx, param) {
         dirty && (AP.submitted_at || AP.approved_at) ? ' The figures have changed since then; saving clears the approval and the month must be submitted again.' : ''));
     }
     if (run?.reopen_reason && !locked) n.push(h('p', { class: 'setup-warning', style: 'margin-bottom:1rem' }, `Reopened by an admin: ${run.reopen_reason}`));
+    // v2026.12.01: leavers whose final settlement HR has not confirmed yet (the default, automatic payout, is used until then)
+    const unconf = locked ? [] : unconfirmedSettlements();
+    if (unconf.length) n.push(h('div', { class: 'setup-warning settle-confirm', style: 'margin-bottom:1rem' },
+      h('p', { style: 'margin:0 0 .5rem' }, h('b', {}, `Final settlement not confirmed (${unconf.length}). `), 'Unused annual leave is paid out automatically until HR confirms it. Change it if the payout is different (e.g. the staff worked to the end of the notice, or only part is paid).'),
+      ...unconf.map((l) => h('div', { class: 'settle-row', style: 'display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin:.3rem 0' },
+        h('span', { style: 'flex:1 1 20rem' }, h('b', {}, l.emp_name), ' · ', (l.warnings.find((w) => w.kind === 'settlement')?.text || '').replace(/^Final settlement not confirmed: /, '').replace(/ Confirm it, or change it.*$/, '')),
+        canPrep ? h('button', { class: 'btn sm primary', type: 'button', 'data-settle-confirm': l.inputs.settlement.employment_id, onclick: () => confirmSettlement(l) }, 'Confirm') : null,
+        canPrep ? h('a', { class: 'btn sm', href: `#/payroll/settlement?edit=${l.inputs.settlement.employment_id}&back=${ym(D.period)}` }, 'Change') : null))));
     for (const t of locked ? [] : notices) n.push(h('p', { class: 'setup-warning', style: 'margin-bottom:1rem' }, t));
     if (locked && run.source === 'import') n.push(h('p', { class: 'small muted', style: 'margin-bottom:1rem' }, 'Imported from the MEG-EPPD workbook: the figures are exactly as the workbook calculated them.'));
     clear(notice).append(...n);
@@ -237,6 +245,18 @@ async function renderRun(el, ctx, param) {
   const drawAll = () => { drawHead(); drawTotals(); drawLines(); drawBar(); };
 
   // ---------------------------------------------------------- actions
+  function unconfirmedSettlements() { return lines.filter((l) => !l.excluded && l.inputs?.settlement?.confirmed === false); }
+  async function confirmSettlement(l) {
+    const emId = l.inputs.settlement.employment_id;
+    const { data, error } = await ctx.sb.from('eppd_settlements').upsert({ employment_id: emId, al_mode: 'auto', notice_mode: 'none', recover_loans: true,
+      note: `Confirmed in payroll ${monthLabel(D.period)}: unused annual leave paid out as worked out` }, { onConflict: 'employment_id' }).select().single();
+    if (failed(error, 'Confirm')) return;
+    if (!(D.settlements instanceof Map)) D.settlements = new Map();
+    D.settlements.set(emId, data || { employment_id: emId, al_mode: 'auto', notice_mode: 'none', recover_loans: true });
+    const res = buildRun({ ...D, existing: lines });
+    lines = res.lines; notices = res.notices || []; dirty = true; edited = true; drawAll();
+    toast(`Final settlement confirmed for ${l.emp_name}. Save the draft to keep the month up to date.`);
+  }
   function recalc() {
     const res = buildRun({ ...D, existing: lines });
     lines = res.lines; notices = res.notices || []; dirty = true; edited = true; drawAll();
@@ -270,7 +290,8 @@ async function renderRun(el, ctx, param) {
   async function submitRun() {
     if (dirty) { toast('Save the draft first.', 'error'); return; }
     const a = runTotals(lines).all;
-    if (!(await confirmDialog(`Submit ${monthLabel(D.period)} for approval`, `${a.lines} staff, gross RM${money(a.gross)}, net paid RM${money(a.net_paid)}. A Director approves it before it can be finalised. Saving again later clears the submission.`, 'Submit'))) return;
+    const unconf = unconfirmedSettlements();
+    if (!(await confirmDialog(`Submit ${monthLabel(D.period)} for approval`, `${unconf.length ? `${unconf.length} leaver(s)' final settlement not confirmed (automatic payout used): ${unconf.map((l) => l.emp_name).join(', ')}. Submit anyway? ` : ''}${a.lines} staff, gross RM${money(a.gross)}, net paid RM${money(a.net_paid)}. A Director approves it before it can be finalised. Saving again later clears the submission.`, 'Submit'))) return;
     const { error } = await ctx.sb.rpc('cms_pay_run_submit', { p_run: run.id });
     if (failed(error, 'Submit')) return;
     toast(`${monthLabel(D.period)} submitted for approval.`); reload();

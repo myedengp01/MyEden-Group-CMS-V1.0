@@ -202,7 +202,7 @@
     const rs = state.resignSum;
     if (rs?.no_letter?.length) t.push({ ic: 'file-check', tone: 'orange', title: `${num(rs.no_letter.length)} resignation${rs.no_letter.length === 1 ? '' : 's'} without an acceptance letter`, sub: `${rs.no_letter.slice(0, 3).map((x) => x.name).join(', ')}${rs.no_letter.length > 3 ? '…' : ''} · recorded over 3 days ago`, href: rs.no_letter.length === 1 ? `#/person?id=${rs.no_letter[0].person_id}&tab=employment` : '#/letters' });
     if (rs?.handover?.length) t.push({ ic: 'box', tone: 'rose', title: `${num(rs.handover.length)} leaving within 7 days with items to hand over`, sub: rs.handover.map((x) => `${x.name} (${dShort(x.last_day)})`).slice(0, 3).join(', '), href: '#/assets' });
-    if (rs?.no_settlement?.length) t.push({ ic: 'wallet', tone: 'orange', title: `${num(rs.no_settlement.length)} leaver${rs.no_settlement.length === 1 ? '' : 's'} without a final settlement`, sub: `${rs.no_settlement.slice(0, 3).map((x) => x.name).join(', ')} · leaving this month or next`, href: '#/payroll/settlement' });
+    if (rs?.no_settlement?.length) t.push({ ic: 'wallet', tone: 'orange', title: `${num(rs.no_settlement.length)} leaver${rs.no_settlement.length === 1 ? '’s' : 's’'} final settlement not confirmed`, sub: `${rs.no_settlement.slice(0, 3).map((x) => x.name).join(', ')} · leave paid out automatically until HR confirms or changes it`, href: '#/payroll/settlement' });
     const inc = state.incrSum;
     if (inc && (inc.overdue || inc.due) && can('payroll.increments')) t.push({ ic: 'trend', tone: 'orange', title: `${num(inc.overdue + inc.due)} salary reviews due`, sub: [inc.overdue && `${inc.overdue} overdue`, inc.due && `${inc.due} this month`].filter(Boolean).join(' · '), href: '#/payroll/increments' });
     return t;

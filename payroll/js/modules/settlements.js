@@ -13,7 +13,7 @@ const dimOf = (r) => { const d = r.em?.resigned_date || todayIso(); const [y, m]
 const r2 = (x) => Math.round((Number(x) + Number.EPSILON) * 100) / 100;
 const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
 
-export async function render(el, ctx) {
+export async function render(el, ctx, params = {}, query = {}) {
   const ref = await loadRef(ctx.sb);
   const canEdit = ctx.can(['admin', 'hr']);  // CMS: "Prepare payroll"
   const today = todayIso();
@@ -81,11 +81,27 @@ export async function render(el, ctx) {
         h('td', {}, h('a', { href: `#/employees/${r.p.id}?tab=employment` }, r.p.full_name), h('div', { class: 'small muted' }, r.p.emp_id || '')),
         h('td', { class: 'nowrap' }, r.em.resigned_date ? fmtDate(r.em.resigned_date) : '—', r.n ? h('div', { class: 'small muted' }, `Notice ${r.n.weeks} week(s), letter ${fmtDate(r.em.resignation_letter_date)}`) : null),
         h('td', { class: 'num' }, alTxt), h('td', { class: 'small' }, ntc), h('td', { class: 'num' }, r.loanBal ? money(r.loanBal) : ''),
-        h('td', {}, r.st ? h('span', { class: 'tag info' }, 'Set by HR') : h('span', { class: 'tag' }, 'Default')),
+        h('td', {}, r.st ? h('span', { class: 'tag ok' }, 'Confirmed') : h('span', { class: 'tag warn', title: 'Unused annual leave is paid out automatically until HR confirms or changes it' }, 'Not confirmed – auto payout')),
         h('td', {}, r.period ? h('a', { href: `#/payroll/${r.period.slice(0, 7)}` }, monthLabel(r.period)) : '—', status ? h('div', { class: 'small muted' }, status === 'finalised' ? 'Finalised' : 'Draft') : null),
-        h('td', {}, status === 'finalised' || !canEdit ? null : h('button', { class: 'btn sm', type: 'button', onclick: () => edit(r, days) }, 'Edit')));
+        h('td', { class: 'nowrap' }, status === 'finalised' || !canEdit ? null : [
+          !r.st ? h('button', { class: 'btn sm primary', type: 'button', 'data-confirm': r.em.id, onclick: () => confirmAuto(r) }, 'Confirm') : null,
+          h('button', { class: 'btn sm', type: 'button', 'data-edit': r.em.id, style: 'margin-left:.3rem', onclick: () => edit(r, days) }, 'Change')]));
     }))))),
     h('p', { class: 'small muted', style: 'margin-top:.8rem' }, 'Unused annual leave is paid at the daily rate (basic ÷ 26, Employment Act s.60I). Notice not served = basic ÷ the actual days of each month × the calendar days between the last working day and the end of the notice (hourly pay: working days × daily rate). A resignation recorded on the profile fills this in from its issued acceptance letter. Sick leave is never deducted or pro-rated when someone leaves (Employment Act s.24 / s.60F).'));
+
+  // v2026.12.01: Confirm keeps the automatic payout; Change opens the editor. ?edit=<employment>&back=<YYYY-MM> comes from the payroll month
+  const back = /^\d{4}-\d{2}$/.test(query.back || '') ? query.back : null;
+  const done = () => { if (back) location.hash = `#/payroll/${back}`; else window.dispatchEvent(new HashChangeEvent('hashchange')); };
+  async function confirmAuto(r) {
+    const { error } = await ctx.sb.from('eppd_settlements').upsert({ employment_id: r.em.id, al_mode: 'auto', notice_mode: 'none', recover_loans: true,
+      note: 'Confirmed: unused annual leave paid out as worked out' }, { onConflict: 'employment_id' });
+    if (failed(error)) return;
+    toast(`Final settlement confirmed for ${r.p.full_name}.`); done();
+  }
+  if (query.edit && canEdit) {
+    const r = rows.find((x) => String(x.em.id) === String(query.edit));
+    if (r && runBy.get(r.period) !== 'finalised') setTimeout(() => edit(r, al.get(r.em.id)), 0);
+  }
 
   function edit(r, days) {
     const st = r.st || {};
@@ -115,7 +131,7 @@ export async function render(el, ctx) {
         if (v.al_mode === 'custom' && v.al_days === null && v.al_amount === null) { toast('Enter custom days or an amount.', 'error'); return false; }
         const { error } = await ctx.sb.from('eppd_settlements').upsert(v, { onConflict: 'employment_id' });
         if (failed(error)) return false;
-        close(); toast('Final settlement saved. Recalculate the payroll month if it is already open.'); window.dispatchEvent(new HashChangeEvent('hashchange')); return true;
+        close(); toast(back ? 'Final settlement saved. The payroll month is recalculated with it; save the draft there.' : 'Final settlement saved. Recalculate the payroll month if it is already open.'); done(); return true;
       } }] });
   }
 }

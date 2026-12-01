@@ -242,6 +242,10 @@ export function buildAutoItems(ctx) {
     if (amount && amount < 0) add('UNPAID_LEAVE', { key: 'SETTLE:AL', label: 'Annual leave taken in advance (unpaid leave)', amount: -amount, qty: days === null ? null : -days, unit: 'days', rate: xRate,
       note: `${days === null ? '' : `${-days} day(s) `}more than earned × ${R.basis === 'monthly' ? `RM${fmt(R.full)} ÷ ${cal}` : `RM${fmt(R.orp)}`} (final settlement)` });
     if (alMode === 'auto' && (st.al_balance === null || st.al_balance === undefined)) warnings.push({ level: 'warn', text: 'Final settlement: annual leave balance not available; check the leave records.' });
+    // v2026.12.01: until HR confirms (or changes) it on the Final settlement page, the automatic payout is flagged on the line
+    if (st.confirmed === false) warnings.push({ level: 'warn', kind: 'settlement',
+      text: `Final settlement not confirmed: ${alMode === 'auto' ? (days === null ? 'unused annual leave paid out automatically (balance not available)'
+        : `${days} unused day(s) ${amount < 0 ? `deducted (−RM${fmt(-amount)})` : `× RM${fmt(R.orp)} = RM${fmt(amount || 0)} paid out`} automatically`) : 'default used'}. Confirm it, or change it (e.g. partial payout).` });
     const nd = st.notice_days !== null && st.notice_days !== undefined && st.notice_days !== '' ? Number(st.notice_days) : null;
     // notice days are calendar days (basic ÷ the days of the month); the amount saved with the settlement is used as it is
     const dRate = R.basis === 'monthly' && win?.calDays ? R.full / win.calDays : R.orp;
@@ -423,7 +427,8 @@ export function buildRun(D) {
           && ((ln.company_id && ln.company_id === g.a.company_id) || (!ln.company_id && isPrimary) || (ln.company_id && isPrimary && !list.some((x) => x.a.company_id === ln.company_id)))) : [];
         const leaving = settleOn && isPrimary && g.em.resigned_date && periodOf(g.em.resigned_date) === period;
         const settlement = leaving ? { al_mode: D.policies?.settlement?.al_mode_default || 'auto', notice_mode: 'none', recover_loans: true,
-          ...(D.settlements?.get(g.em.id) || {}), al_balance: D.leaverAL?.get(p.id) ?? null } : null;
+          ...(D.settlements?.get(g.em.id) || {}), al_balance: D.leaverAL?.get(p.id) ?? null,
+          confirmed: !!D.settlements?.has(g.em.id), employment_id: g.em.id } : null;   // confirmed = HR saved it (v2026.12.01)
         const built = buildAutoItems({ period, employment: g.em, assignment: g.a, salary: g.salary, window: g.window, allowances: g.a.allowances || [],
           time: myTime, unpaidDays: isPrimary ? unpaidDays : 0, buybacks: isPrimary ? buybacks : [],
           unpaidHours: isPrimary ? unpaidHours : [], maternity: isPrimary ? maternity : [],
@@ -451,7 +456,7 @@ export function buildRun(D) {
             ...(autoPcb ? { pcb: { auto: true, profile: profileSnapshot(profile),
               ytd: pcbYtd((D.yearLines || []).filter((l) => l.employee_id === p.id && (l.company_id || 0) === (g.a.company_id || 0) && l.period < period && l.period >= `${year}-01-01`),
                 profile, year, itemAmount, D.policies?.pcb) } } : {}),
-            ...(settlement ? { settlement: { al_balance: settlement.al_balance, al_mode: settlement.al_mode, notice_mode: settlement.notice_mode } } : {}) },
+            ...(settlement ? { settlement: { al_balance: settlement.al_balance, al_mode: settlement.al_mode, notice_mode: settlement.notice_mode, confirmed: settlement.confirmed, employment_id: settlement.employment_id } } : {}) },
           warnings,
         };
         if (autoPcb && !profile) warnings.push({ level: 'info', text: 'Automatic PCB with default tax details (single, no children). Add their tax details in the Pay tab.' });
