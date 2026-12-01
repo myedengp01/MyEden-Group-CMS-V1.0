@@ -667,6 +667,8 @@ recorded per attempt. Question bank v2 (7 categories, 85 questions: First Aid & 
 Infection Control, Child Transport, General Workplace Safety) sent for review as a PDF (not in the repo); trainer and native-speaker
 check, and video choice, still to be done. More questions to come from CLC's research.
 
+**Update 2026-12-01 (v2026.12.01-09:48) — question bank v3.1.** Implemented: categories H–L; per-category use (assessment and practice / practice only / off, Admin or Director, with an enough-questions check); question approval (imported = not approved, approve one or a whole category); per-question *exclude from assessments*; reading links with check dates; mastery over assessment questions only; H–L practice shown on Personal Development Award nominations; 49 practical stations for A–G. The reviewed 520-question file, the Word manual v3.1 and the review workbook are kept privately (not in this repo).
+
 ## PRI-027 · Reward System: "Enrol a person…" in one window — recorded 2026-11-20
 CLC 20 Nov 2026 ("put record 1st"): the Enrolled staff list starts empty because enrolment only starts from a **verified** certificate
 (Training & Certificates → verify → Reward System › To do › Enrol…). Idea: an **Enrol a person…** button on the Enrolled staff tab —

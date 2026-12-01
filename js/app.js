@@ -6672,13 +6672,13 @@
   const RW_LANGS = [['en', 'English'], ['zh', '中文'], ['ms', 'Bahasa Melayu']];
   const RWT = {
     en: { q: 'Question', qs: 'questions', submit: 'Submit answers', all: 'Answer every question first', left: 'not answered yet', score: 'Score', passed: 'Passed', failed: 'Not passed — you can try again',
-      practice: 'Practice', assess: 'Assessment', yours: 'Your answer', right: 'Correct answer', video: 'Watch the video', back: 'Back to My Assessments', none: 'not answered',
+      practice: 'Practice', assess: 'Assessment', yours: 'Your answer', right: 'Correct answer', video: 'Watch the video', read: 'Read more', back: 'Back to My Assessments', none: 'not answered',
       mastery: 'Mastery of the question bank', sure: 'Submit your answers? You cannot change them afterwards.' },
     zh: { q: '题目', qs: '题', submit: '提交答案', all: '请先回答所有题目', left: '题未作答', score: '得分', passed: '通过', failed: '未通过——可以再考一次',
-      practice: '练习', assess: '评估', yours: '你的答案', right: '正确答案', video: '观看视频', back: '返回我的评估', none: '未作答',
+      practice: '练习', assess: '评估', yours: '你的答案', right: '正确答案', video: '观看视频', read: '延伸阅读', back: '返回我的评估', none: '未作答',
       mastery: '题库掌握度', sure: '确定提交答案吗？提交后不能更改。' },
     ms: { q: 'Soalan', qs: 'soalan', submit: 'Hantar jawapan', all: 'Jawab semua soalan dahulu', left: 'belum dijawab', score: 'Markah', passed: 'Lulus', failed: 'Tidak lulus — anda boleh cuba lagi',
-      practice: 'Latihan', assess: 'Penilaian', yours: 'Jawapan anda', right: 'Jawapan betul', video: 'Tonton video', back: 'Kembali ke Penilaian Saya', none: 'tidak dijawab',
+      practice: 'Latihan', assess: 'Penilaian', yours: 'Jawapan anda', right: 'Jawapan betul', video: 'Tonton video', read: 'Bacaan lanjut', back: 'Kembali ke Penilaian Saya', none: 'tidak dijawab',
       mastery: 'Penguasaan bank soalan', sure: 'Hantar jawapan anda? Jawapan tidak boleh diubah selepas ini.' },
   };
   const rwLang = () => { try { return localStorage.getItem('cms.rwLang') || 'en'; } catch (e) { return 'en'; } };
@@ -6748,7 +6748,7 @@
         ${it.o.map((o, j) => `<div class="rw-o ${o.ok ? 'is-right' : ''} ${it.chosen === j && !o.ok ? 'is-wrong' : ''}"><b>${String.fromCharCode(65 + j)}. ${esc(o.t)}</b>${o.ok ? ` <span class="tag ok xs">${esc(T.right)}</span>` : ''}${it.chosen === j ? ` <span class="tag xs">${esc(T.yours)}</span>` : ''}
           ${o.why ? `<small>${esc(o.why)}</small>` : ''}</div>`).join('')}
         ${it.chosen == null ? `<small class="muted">${esc(T.none)}</small>` : ''}
-        ${it.video ? `<a class="btn sm ghost" href="${esc(it.video)}" target="_blank" rel="noopener">${icon('eye')}${esc(T.video)}</a>` : ''}</div>`).join('')}
+        ${it.ref || it.video ? `<div class="btn-row">${it.ref ? `<a class="btn sm ghost" href="${esc(it.ref)}" target="_blank" rel="noopener" title="${esc(it.ref_title || '')}">${icon('search')}${esc(T.read)}</a>` : ''}${it.video ? `<a class="btn sm ghost" href="${esc(it.video)}" target="_blank" rel="noopener">${icon('eye')}${esc(T.video)}</a>` : ''}</div>` : ''}</div>`).join('')}
       <div class="rw-foot"><button type="button" class="btn" data-back>${esc(T.back)}</button></div></section>`;
     $$('[data-back]', el).forEach((b) => b.addEventListener('click', back));
   }
@@ -6792,9 +6792,9 @@
           ${D.grants.length ? `<div class="ok-box">${icon('sparkle')}<div><b>Surprise!</b> ${D.grants.map((g) => g.kind === 'skip' ? `No assessment needed ${rwMonth(g.from_month)} – ${rwMonth(g.to_month)} (allowance still paid).` : `Allowance RM ${m2(g.amount)} ${rwMonth(g.from_month)} – ${rwMonth(g.to_month)}.`).join(' ')}</div></div>` : ''}
         </section>
         <section class="card"><div class="card-head"><h3>Practise</h3></div>
-          <p class="small muted">Practise as often as you like: it never affects your allowance. Every answer counts towards your mastery of the question bank, and management may reward a high mastery with a surprise.</p>
+          <p class="small muted">Practise as often as you like: it never affects your allowance. Answers in assessment categories count towards your mastery, and management may reward a high mastery with a surprise. Practice-only categories count towards the Personal Development Award.</p>
           <p class="small">${esc(RWT[rwLang()].mastery)}: ${rwMasteryTxt(D.mastery)}</p>${rwBar(D.mastery)}
-          <div class="toolbar"><select id="rw-cat" aria-label="Category"><option value="">All categories (${S.questions} questions)</option>${D.categories.filter((c) => c.count).map((c) => `<option value="${esc(c.code)}">${esc(c.name[rwLang()] || c.name.en)} (${num(c.count)})</option>`).join('')}</select>
+          <div class="toolbar"><select id="rw-cat" aria-label="Category"><option value="">All categories (${S.questions} questions)</option>${D.categories.filter((c) => c.count).map((c) => `<option value="${esc(c.code)}">${esc(c.name[rwLang()] || c.name.en)} (${num(c.count)})${c.use === 'practice' ? ' · practice only' : ''}</option>`).join('')}</select>
             <button type="button" class="btn sm primary" data-practice>Start practice</button></div></section>
         ${D.practicals.length ? `<section class="card"><div class="card-head"><h3>Practical checks</h3></div>${D.practicals.map((p) => `<div class="me-item"><div><b>${esc(rwCat(D.categories, p.category))}</b><small class="sub">Last ${dShort(p.done_on)} · ${p.passed ? 'passed' : 'not passed'}${p.assessor_name ? ` · ${esc(p.assessor_name)}` : ''}</small></div>
           <span class="tag ${daysTo(p.due_on) < 0 ? 'bad' : daysTo(p.due_on) < 30 ? 'warn' : ''} xs">Next by ${dShort(p.due_on)}</span></div>`).join('')}</section>` : ''}
@@ -7051,7 +7051,7 @@
             <div class="table-wrap"><table class="data compact"><thead><tr><th>Nominee</th><th>By</th><th>Why</th><th>Eligibility</th><th>Review</th><th>Status</th><th></th></tr></thead><tbody>
             ${r.noms.filter((n) => n.status !== 'withdrawn').map((n) => `<tr><td><b>${esc(n.name || n.department || '')}</b><small class="sub">${esc([n.employee_id, n.dept].filter(Boolean).join(' · '))}</small></td>
               <td>${esc({ self: 'Self', peer: n.nominator || 'Colleague', hr: 'HR' }[n.kind] || n.kind)}</td><td class="wrap">${esc(n.reason || '')}</td>
-              <td>${n.elig ? (n.elig.ok ? '<span class="tag ok xs">eligible</span>' : `<span class="tag bad xs">${esc(n.elig.reasons.join('; '))}</span>`) : '—'}</td>
+              <td>${n.elig ? (n.elig.ok ? '<span class="tag ok xs">eligible</span>' : `<span class="tag bad xs">${esc(n.elig.reasons.join('; '))}</span>`) : '—'}${n.elig?.practice ? `<small class="sub" title="Practice answers in practice-only categories (H–L by default), last 12 months">Practice H–L: ${num(n.elig.practice.answers)} answers${n.elig.practice.answers ? ` · ${n.elig.practice.pct}% right · ${num(n.elig.practice.questions)} questions` : ''}</small>` : ''}</td>
               <td>${n.checks ? `${Object.values(n.checks).filter(Boolean).length} / ${Object.keys(n.checks).length} criteria` : '—'}${n.comment ? `<small class="sub">${esc(n.comment)}</small>` : ''}</td>
               <td>${rwTag(RW_NOM, n.status)}${n.status === 'winner' && n.amount ? `<small class="sub">RM ${m2(n.amount)}${n.pay_month ? ` · ${rwMonth(n.pay_month)} payroll` : ''}</small>` : ''}</td>
               <td class="nowrap">${live && A.can_edit ? `<button type="button" class="btn sm ghost" data-nrev="${esc(n.id)}" data-r="${esc(r.id)}">Review…</button> <button type="button" class="btn sm ghost" data-nwd="${esc(n.id)}">Withdraw…</button>` : ''}</td></tr>`).join('')
@@ -7257,7 +7257,7 @@
           ${due.map((p) => `<tr><td><b>${esc(p.name)}</b></td><td>${esc(rwCat(cats(), p.category))}</td><td class="nowrap">last ${dShort(p.done_on)}</td><td><span class="tag ${daysTo(p.due_on) < 0 ? 'bad' : 'warn'} xs">due ${dShort(p.due_on)}</span></td></tr>`).join('')}</tbody></table></div></section>` : ''}`;
     };
     const latestPracticals = () => { const m = new Map(); for (const p of D.practicals) { const k = `${p.person_id}|${p.category}`; if (!m.has(k)) m.set(k, p); } return [...m.values()]; };
-    const f = { q: '', st: 'running', cat: 'all', qcat: 'all', qq: '', retired: false, kind: 'all' };
+    const f = { q: '', st: 'running', cat: 'all', qcat: 'all', qq: '', qst: 'all', retired: false, kind: 'all' };
     const tabStaff = () => {
       const t = f.q.trim().toLowerCase();
       const list = D.enrolments.filter((e) => (f.st === 'all' || (f.st === 'running' ? ['pending_approval', 'awaiting_ack', 'active'].includes(e.status) : e.status === f.st)) && (!t || `${e.name} ${e.person?.employee_id || ''} ${e.label}`.toLowerCase().includes(t)));
@@ -7266,18 +7266,35 @@
         ${enrolTable(list)}</section>`;
     };
     const tabQuestions = () => {
-      const t = f.qq.trim().toLowerCase(); const list = (Q || []).filter((q) => (f.qcat === 'all' || q.category === f.qcat) && (f.retired || !q.retired) && (!t || JSON.stringify(q.q).toLowerCase().includes(t)));
-      return `<section class="card"><div class="toolbar"><label class="search-in">${icon('search')}<input id="rw-qq" type="search" placeholder="Search questions" value="${esc(f.qq)}"></label>
-          <select id="rw-qc"><option value="all">All categories (${num((Q || []).filter((q) => !q.retired).length)})</option>${cats().map((c) => `<option value="${c.code}" ${f.qcat === c.code ? 'selected' : ''}>${esc(c.code)}. ${esc(c.name.en)} (${num(c.count)})</option>`).join('')}</select>
+      const t = f.qq.trim().toLowerCase();
+      const ST = { all: () => true, pending: (q) => !q.approved, approved: (q) => q.approved && !q.exclude_assessment, excluded: (q) => q.exclude_assessment };
+      const list = (Q || []).filter((q) => (f.qcat === 'all' || q.category === f.qcat) && (f.retired || !q.retired) && (ST[f.qst] || ST.all)(q) && (!t || `${q.code || ''} ${JSON.stringify(q.q)}`.toLowerCase().includes(t)));
+      const live = (Q || []).filter((q) => !q.retired); const pend = live.filter((q) => !q.approved).length;
+      const cat = f.qcat !== 'all' ? cats().find((c) => c.code === f.qcat) : null;
+      const catPend = cat ? live.filter((q) => q.category === cat.code && !q.approved).length : 0;
+      const useTxt = { assessment: 'assessment + practice', practice: 'practice only', off: 'off' };
+      const shown = list.slice(0, 200);
+      return `<section class="card"><div class="toolbar"><label class="search-in">${icon('search')}<input id="rw-qq" type="search" placeholder="Search questions or ID (e.g. A-006)" value="${esc(f.qq)}"></label>
+          <select id="rw-qc"><option value="all">All categories (${num(live.length)})</option>${cats().map((c) => `<option value="${c.code}" ${f.qcat === c.code ? 'selected' : ''}>${esc(c.code)}. ${esc(c.name.en)} (${num(c.all ?? c.count)}) · ${useTxt[c.use] || ''}</option>`).join('')}</select>
+          <select id="rw-qs">${[['all', 'Any status'], ['pending', `Not approved yet (${num(pend)})`], ['approved', 'Approved for assessment'], ['excluded', 'Practice only (excluded)']].map(([k, l]) => `<option value="${k}" ${f.qst === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <label class="chk"><input type="checkbox" id="rw-qr" ${f.retired ? 'checked' : ''}> Show questions out of use</label>
           ${D.can_edit ? '<button type="button" class="btn sm primary" data-qadd>+ Add question…</button> <button type="button" class="btn sm ghost" data-qimp>Import questions…</button>' : ''}</div>
-        <p class="small muted">Each assessment draws ${D.settings.questions} questions: ${D.settings.own} from the certificate's own category, the rest from the others. Answers are shuffled every time. A question out of use is kept for past attempts.</p>
-        <div class="rw-qlist">${list.map((q) => `<div class="rw-qa ${q.retired ? 'muted' : ''}"><div class="rw-qt"><span class="tag xs">${esc(q.category)}</span> <b>${esc(q.q.en)}</b>${q.retired ? ' <span class="tag xs">out of use</span>' : ''}</div>
+        ${pend ? `<div class="warn-box">${icon('clock')}<div>${num(pend)} question${pend === 1 ? '' : 's'} not approved yet. Staff never see a question until it is approved. Choose a category to approve all of it at once, or approve questions one by one.</div></div>` : ''}
+        ${cat && catPend && D.can_edit ? `<div class="btn-row"><button type="button" class="btn sm primary" data-qappcat="${esc(cat.code)}">Approve all ${num(catPend)} in ${esc(cat.code)}. ${esc(cat.name.en)}…</button></div>` : ''}
+        <p class="small muted">Each assessment draws ${D.settings.questions} questions: ${D.settings.own} from the certificate's own category, the rest from the other categories used for assessments. Only approved questions are used, and a question marked <i>practice only</i> is never in an assessment. Mastery counts only the questions that can be in an assessment. Answers are shuffled every time. A question out of use is kept for past attempts.</p>
+        <div class="rw-qlist">${shown.map((q) => `<div class="rw-qa ${q.retired ? 'muted' : ''}"><div class="rw-qt"><span class="tag xs">${esc(q.code || q.category)}</span>${q.level ? ` <span class="tag xs">${esc(q.level)}</span>` : ''}${q.critical ? ' <span class="tag bad xs">critical</span>' : ''} <b>${esc(q.q.en)}</b>
+              ${q.retired ? ' <span class="tag xs">out of use</span>' : ''}${q.approved ? '' : ' <span class="tag warn xs">not approved</span>'}${q.exclude_assessment ? ' <span class="tag blue xs">practice only</span>' : ''}</div>
             <small class="sub">${esc(q.q.zh || '')}${q.q.ms ? ` · ${esc(q.q.ms)}` : ''}</small>
             <ol type="A">${q.options.map((o, j) => `<li class="${j === q.correct ? 'is-right' : ''}">${esc(o.t.en)}${j === q.correct ? ' ✓' : ''}</li>`).join('')}</ol>
-            <small class="sub">${q.answered ? `Answered ${num(q.answered)} times · ${q.right_pct}% right` : 'Not answered yet'} · ${q.video_url ? `<a href="${esc(q.video_url)}" target="_blank" rel="noopener">video</a>` : `<span class="tag warn xs">no video yet</span>${q.video_search ? ` <a href="https://www.youtube.com/results?search_query=${encodeURIComponent(q.video_search)}" target="_blank" rel="noopener">find one</a>` : ''}`}</small>
-            ${D.can_edit ? `<div class="btn-row"><button type="button" class="btn sm ghost" data-qed="${esc(q.id)}">Edit…</button> <button type="button" class="btn sm ghost" data-qret="${esc(q.id)}" data-v="${q.retired ? '0' : '1'}">${q.retired ? 'Back in use' : 'Out of use'}</button></div>` : ''}</div>`).join('')
-          || `<div class="empty small"><p>${(Q || []).length ? 'No questions match' : 'The question bank is empty. Import the reviewed question file or add questions.'}</p></div>`}</div></section>`;
+            <small class="sub">${q.answered ? `Answered ${num(q.answered)} times · ${q.right_pct}% right` : 'Not answered yet'}
+              · ${q.ref_url ? `<a href="${esc(q.ref_url)}" target="_blank" rel="noopener">${esc(q.ref_title || 'reading link')}</a>${q.ref_checked ? ` (checked ${dShort(q.ref_checked)})` : ''}` : (q.procedure_note ? `<span class="tag warn xs">${esc(q.procedure_note)}</span>` : '<span class="tag xs">no reading link</span>')}
+              · ${q.video_url ? `<a href="${esc(q.video_url)}" target="_blank" rel="noopener">video</a>` : `no video${q.video_search ? ` <a href="https://www.youtube.com/results?search_query=${encodeURIComponent(q.video_search)}" target="_blank" rel="noopener">find one</a>` : ''}`}
+              ${q.approved ? ` · approved ${dShort(q.approved_at)}${q.approved_by ? ` by ${esc(q.approved_by)}` : ''}` : ''}</small>
+            ${D.can_edit ? `<div class="btn-row">${q.retired ? '' : `<button type="button" class="btn sm ${q.approved ? 'ghost' : 'primary'}" data-qapp="${esc(q.id)}" data-v="${q.approved ? '0' : '1'}">${q.approved ? 'Unapprove' : 'Approve'}</button>
+              <button type="button" class="btn sm ghost" data-qexc="${esc(q.id)}" data-v="${q.exclude_assessment ? '0' : '1'}">${q.exclude_assessment ? 'Include in assessments' : 'Exclude from assessments'}</button>`}
+              <button type="button" class="btn sm ghost" data-qed="${esc(q.id)}">Edit…</button> <button type="button" class="btn sm ghost" data-qret="${esc(q.id)}" data-v="${q.retired ? '0' : '1'}">${q.retired ? 'Back in use' : 'Out of use'}</button></div>` : ''}</div>`).join('')
+          || `<div class="empty small"><p>${(Q || []).length ? 'No questions match' : 'The question bank is empty. Import the reviewed question file or add questions.'}</p></div>`}
+          ${list.length > shown.length ? `<p class="small muted">Showing the first ${num(shown.length)} of ${num(list.length)}. Choose a category or search to narrow the list.</p>` : ''}</div></section>`;
     };
     const tabPracticals = () => `<section class="card"><div class="toolbar">${D.can_edit ? '<button type="button" class="btn sm primary" data-padd>+ Record a practical check…</button>' : ''}<span class="muted small">Every ${D.settings.practical_months} months per person and category.</span></div>
       <div class="table-wrap fill"><table class="data"><thead><tr><th>Person</th><th>Category</th><th>Done</th><th>Result</th><th>Assessor</th><th>Next by</th><th></th></tr></thead><tbody>
@@ -7286,7 +7303,7 @@
         || '<tr><td colspan="7"><div class="empty small"><p>No practical checks recorded</p></div></td></tr>'}</tbody></table></div>
       <h4 class="sec-h">What to check</h4><div class="grid-2 tight">${cats().map((c) => `<div><b>${esc(c.code)}. ${esc(c.name.en)}</b><ul class="small">${(c.practical || []).map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`).join('')}</div></section>`;
     const tabSurprises = () => `<section class="card"><div class="card-head"><h3>Surprise rules</h3>${D.can_boss ? '<button type="button" class="btn sm primary" data-radd>+ Add a rule…</button>' : ''}</div>
-        <p class="small muted">Mastery = the share of the whole question bank answered right at the latest try, once every question has been answered. When a person reaches a rule, it shows under To do for Admin / a Director to give (or automatically, if the rule says so). "No assessment" still pays the allowance for those months; practical checks stay due.</p>
+        <p class="small muted">Mastery = the share of the assessment questions (approved, in categories used for assessments, not marked practice only) answered right at the latest try, once every one has been answered. Practice-only categories (H–L by default) do not count. When a person reaches a rule, it shows under To do for Admin / a Director to give (or automatically, if the rule says so). "No assessment" still pays the allowance for those months; practical checks stay due.</p>
         <div class="table-wrap"><table class="data compact"><thead><tr><th>Rule</th><th>Mastery</th><th>Surprise</th><th>Given</th><th></th></tr></thead><tbody>
         ${D.rules.map((r) => `<tr class="${r.active ? '' : 'muted'}"><td><b>${esc(r.label)}</b>${r.active ? '' : ' <span class="tag xs">off</span>'}</td><td>${Number(r.mastery_pct)}%</td><td>${r.kind === 'skip' ? `No assessment for ${r.months} months` : `Allowance RM ${m2(r.amount)} for ${r.months} months`}</td><td>${r.auto ? 'Automatically' : 'By Admin / Director'}</td>
           <td>${D.can_boss ? `<button type="button" class="btn sm ghost" data-red="${esc(r.id)}">Edit…</button>` : ''}</td></tr>`).join('')}</tbody></table></div></section>
@@ -7319,11 +7336,18 @@
           <label class="fld"><span>Practical check every (months)</span><input name="practical_months" type="number" min="1" max="36" value="${esc(S.practical_months)}" ${dis}></label>
           <label class="fld fld-2"><span>Terms &amp; conditions in the eligibility letter (one per line; a letter keeps the terms it was issued with)</span><textarea name="tc" rows="10" ${dis}>${esc(S.tc || '')}</textarea></label>
           ${D.can_boss ? '<div class="fld-2 btn-row"><button type="submit" class="btn primary">Save settings</button></div>' : ''}</form></section>
+        <section class="card"><div class="card-head"><h3>Question categories</h3>${D.can_boss ? '' : '<span class="muted small">Admin or a Director can change these.</span>'}</div>
+          <p class="small muted">Choose what each category is used for. <b>Assessment and practice</b>: its questions can be drawn in allowance assessments and count for mastery. <b>Practice only</b>: staff can practise it (it counts towards the Personal Development Award) but it is never in an assessment. <b>Off</b>: hidden from staff. A category can be used for assessments only when it has at least ${num(S.own)} approved questions. Every change goes to the Audit Log.</p>
+          <div class="table-wrap"><table class="data compact"><thead><tr><th>Category</th><th>Used for</th><th>Approved for assessment</th><th>Not approved yet</th><th></th></tr></thead><tbody>
+          ${cats().map((c) => `<tr data-cu="${esc(c.code)}"><td><b>${esc(c.code)}. ${esc(c.name.en)}</b></td>
+            <td><select name="use" ${dis}>${[['assessment', 'Assessment and practice'], ['practice', 'Practice only'], ['off', 'Off']].map(([k, l]) => `<option value="${k}" ${c.use === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
+            <td>${num(c.assess_count || 0)}${c.use === 'assessment' && (c.assess_count || 0) < S.own ? ` <span class="tag warn xs">fewer than ${num(S.own)}</span>` : ''}</td><td>${c.unapproved ? `<span class="tag warn xs">${num(c.unapproved)}</span>` : '0'}</td>
+            <td>${D.can_boss ? `<button type="button" class="btn sm ghost" data-cus="${esc(c.code)}">Save</button>` : ''}</td></tr>`).join('')}</tbody></table></div></section>
         <section class="card"><div class="card-head"><h3>Certificate types</h3></div>
           <p class="small muted">Which certificates are eligible, the question category of their assessment, their own amount (blank = the default) and the eligibility period before review. 2024 rules: First Aid 1 year, KAP / PERMATA 1.5 years, SKM 3 years.</p>
           <div class="table-wrap"><table class="data compact"><thead><tr><th>Certificate</th><th>Eligible</th><th>Category</th><th>Amount (RM)</th><th>Eligibility (months)</th><th></th></tr></thead><tbody>
           ${D.cert_rules.map((r) => `<tr data-cr="${esc(r.code)}"><td><b>${esc(r.label)}</b><small class="sub">${esc(r.code)}</small></td><td><input type="checkbox" name="eligible" ${r.eligible ? 'checked' : ''} ${dis}></td>
-            <td><select name="category" ${dis}>${cats().map((c) => `<option value="${c.code}" ${r.category === c.code ? 'selected' : ''}>${c.code}. ${esc(c.name.en)}</option>`).join('')}</select></td>
+            <td><select name="category" ${dis}>${cats().filter((c) => (c.use || 'assessment') === 'assessment' || r.category === c.code).map((c) => `<option value="${c.code}" ${r.category === c.code ? 'selected' : ''}>${c.code}. ${esc(c.name.en)}</option>`).join('')}</select></td>
             <td><input name="amount" type="number" min="1" step="0.01" value="${r.amount ?? ''}" placeholder="${esc(S.amount)}" style="width:90px" ${dis}></td><td><input name="months" type="number" min="1" max="120" value="${r.months ?? ''}" placeholder="no end" style="width:90px" ${dis}></td>
             <td>${D.can_boss ? `<button type="button" class="btn sm ghost" data-crs="${esc(r.code)}">Save</button>` : ''}</td></tr>`).join('')}</tbody></table></div></section>`;
     };
@@ -7341,6 +7365,7 @@
       $('#rw-qq', el)?.addEventListener('input', (e) => { f.qq = e.target.value; draw(); keepFocus('#rw-qq'); });
       $('#rw-qc', el)?.addEventListener('change', (e) => { f.qcat = e.target.value; draw(); });
       $('#rw-qr', el)?.addEventListener('change', (e) => { f.retired = e.target.checked; draw(); });
+      $('#rw-qs', el)?.addEventListener('change', (e) => { f.qst = e.target.value; draw(); });
       $('#rw-k', el)?.addEventListener('change', (e) => { f.kind = e.target.value; draw(); });
       $$('[data-enrol]', el).forEach((b) => b.addEventListener('click', async () => {
         const c = D.eligible.find((x) => x.certificate_id === b.dataset.enrol);
@@ -7441,16 +7466,30 @@
             ${[0, 1, 2].map((j) => `<div class="grid-2 tight"><label class="fld"><span>Answer ${String.fromCharCode(65 + j)}</span><input name="o${j}_${l}" value="${esc(q?.options?.[j]?.t?.[l] || '')}"></label>
               <label class="fld"><span>Why (explanation)</span><input name="w${j}_${l}" value="${esc(q?.options?.[j]?.why?.[l] || '')}"></label></div>`).join('')}</fieldset>`).join('')}
           <div class="grid-2 tight"><label class="fld"><span>Video link (approved, https://…)</span><input name="v" value="${esc(q?.video_url || '')}"></label>
-            <label class="fld"><span>Video search words (to find one)</span><input name="vs" value="${esc(q?.video_search || '')}"></label></div>`,
+            <label class="fld"><span>Video search words (to find one)</span><input name="vs" value="${esc(q?.video_search || '')}"></label>
+            <label class="fld"><span>Reading link (official source, https://…)</span><input name="ru" value="${esc(q?.ref_url || '')}"></label>
+            <label class="fld"><span>Reading link title</span><input name="rt" value="${esc(q?.ref_title || '')}"></label>
+            <label class="fld fld-2"><span>MyEden procedure to supply (when there is no outside source)</span><input name="pn" value="${esc(q?.procedure_note || '')}"></label>
+            <label class="fld"><span>Level</span><select name="lv">${['', 'L1', 'L2', 'L3', 'L4'].map((x) => `<option value="${x}" ${(q?.level || '') === x ? 'selected' : ''}>${x || '—'}</option>`).join('')}</select></label>
+            <div class="fld"><label class="chk"><input type="checkbox" name="cr" ${q?.critical ? 'checked' : ''}> Critical (safety-critical)</label><label class="chk"><input type="checkbox" name="ex" ${q?.exclude_assessment ? 'checked' : ''}> Practice only (exclude from assessments)</label></div></div>`,
         onOk: (fm) => { const o = [0, 1, 2].map((j) => ({ t: Object.fromEntries(RW_LANGS.map(([l]) => [l, fm[`o${j}_${l}`].value.trim()])), why: Object.fromEntries(RW_LANGS.map(([l]) => [l, fm[`w${j}_${l}`].value.trim()])) }));
-          return API.rpc('cms_rw_question_save', { p: { id: q?.id || '', category: fm.cat.value, q: Object.fromEntries(RW_LANGS.map(([l]) => [l, fm[`q_${l}`].value.trim()])), options: o, correct: Number(fm.k.value), video_url: fm.v.value.trim(), video_search: fm.vs.value.trim() } }); } });
+          return API.rpc('cms_rw_question_save', { p: { id: q?.id || '', category: fm.cat.value, q: Object.fromEntries(RW_LANGS.map(([l]) => [l, fm[`q_${l}`].value.trim()])), options: o, correct: Number(fm.k.value), video_url: fm.v.value.trim(), video_search: fm.vs.value.trim(),
+            ref_url: fm.ru.value.trim(), ref_title: fm.rt.value.trim(), procedure_note: fm.pn.value.trim(), level: fm.lv.value, critical: fm.cr.checked, exclude_assessment: fm.ex.checked } }); } });
       $('[data-qadd]', el)?.addEventListener('click', async () => { if (await qForm(null)) { toast('Question added'); Q = null; reload(); } });
       $$('[data-qed]', el).forEach((b) => b.addEventListener('click', async () => { if (await qForm(Q.find((x) => x.id === b.dataset.qed))) { toast('Saved'); reload(); } }));
+      $$('[data-qapp]', el).forEach((b) => b.addEventListener('click', async () => { try { await API.rpc('cms_rw_question_approve', { p_ids: [b.dataset.qapp], p_category: null, p_approve: b.dataset.v === '1' }); toast(b.dataset.v === '1' ? 'Approved' : 'Not approved'); reload(); } catch (x) { toast(x.message, 'err'); } }));
+      $$('[data-qexc]', el).forEach((b) => b.addEventListener('click', async () => { try { await API.rpc('cms_rw_question_exclude', { p_id: b.dataset.qexc, p_exclude: b.dataset.v === '1' }); toast(b.dataset.v === '1' ? 'Practice only' : 'Included in assessments'); reload(); } catch (x) { toast(x.message, 'err'); } }));
+      $('[data-qappcat]', el)?.addEventListener('click', async (e) => { const code = e.currentTarget.dataset.qappcat; const c = cats().find((x) => x.code === code);
+        const ok = await modal({ title: `Approve category ${code}`, ok: 'Approve all', body: `<p>Approve every question in <b>${esc(code)}. ${esc(c?.name?.en || '')}</b> that is not approved yet? Staff will see them in practice${c?.use === 'assessment' ? ' and in assessments' : ''} straight away. This is recorded in the Audit Log and can be undone one question at a time.</p>`,
+          onOk: async () => { const n = await API.rpc('cms_rw_question_approve', { p_ids: null, p_category: code, p_approve: true }); toast(`${num(n)} approved`); } });
+        if (ok) reload(); });
+      $$('[data-cus]', el).forEach((b) => b.addEventListener('click', async () => { const tr = b.closest('tr');
+        try { await API.rpc('cms_rw_category_use', { p_code: b.dataset.cus, p_use: $('[name=use]', tr).value }); toast('Saved'); reload(); } catch (x) { toast(x.message, 'err'); } }));
       $$('[data-qret]', el).forEach((b) => b.addEventListener('click', async () => { try { await API.rpc('cms_rw_question_retire', { p_id: b.dataset.qret, p_retire: b.dataset.v === '1' }); toast(b.dataset.v === '1' ? 'Out of use' : 'Back in use'); reload(); } catch (x) { toast(x.message, 'err'); } }));
       $('[data-qimp]', el)?.addEventListener('click', async () => {
         let items = null;
         const ok = await modal({ title: 'Import questions', ok: 'Import',
-          body: `<p class="small">Choose the question file (.json) prepared for the CMS. Questions already in the bank (same category and English question) are skipped, so the same file can be imported again safely.</p>
+          body: `<p class="small">Choose the question file (.json) prepared for the CMS. Questions already in the bank (same ID, or same category and English question) are skipped, so the same file can be imported again safely. Imported questions arrive <b>not approved</b>: staff do not see them until you approve them.</p>
             <label class="fld"><span>File</span><input type="file" name="f" accept=".json,application/json"></label><p class="small muted" id="rw-imp-info"></p>`,
           onOpen: (w) => { $('input[type=file]', w).addEventListener('change', async (e) => { const fl = e.target.files[0]; items = null; const info = $('#rw-imp-info', w);
             try { const j = JSON.parse(await fl.text()); if (!Array.isArray(j)) throw new Error('not a list'); items = j; info.textContent = `${j.length} questions in the file.`; } catch (x) { info.textContent = 'This is not a question file.'; } }); },
