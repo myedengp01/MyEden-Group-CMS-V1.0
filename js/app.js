@@ -116,7 +116,22 @@
       else setTimeout(() => ($('input:not([type=checkbox]):not([type=radio]), select, textarea', form) || $('button[type=submit]', form))?.focus(), 30);
     });
   }
+  // v2026.12.01: a claim linked to its person shows the Employee Master name everywhere (claim details, Print / PDF, file names);
+  // the name typed on the form is kept as _name_on_form (shown as "Name on form")
+  function claimantFromRecord(d) {
+    const c = d?.claim; const nm = d?.person?.name; if (!c || !nm) return;
+    const keys = ['claimed_by', 'claimant_name', 'emp_name', 'teacher_name'].filter((k) => k in c && c[k] != null);
+    if (!keys.length) return;
+    c._name_on_form = c[keys[0]];
+    keys.forEach((k) => { c[k] = String(nm).toUpperCase(); });
+  }
   const confirmBox = (title, text, ok, danger, onOk) => modal({ title, body: `<p class="confirm-txt">${text}</p>`, ok, danger, onOk });
+  // claim forms (v2026.12.01): the claimant name comes from the CMS staff record and must be confirmed before sending
+  let CMS_NAME_CONFIRMED = false;
+  const confirmClaimant = (title, text, who) => modal({ title, ok: 'Submit',
+    body: `<p class="confirm-txt">${text}</p><label class="chk" style="align-items:flex-start;margin-top:10px"><input type="checkbox" name="nameok"> <span>I confirm this claim is for <b>${esc(who.name)}</b>${who.employee_id ? ` (${esc(who.employee_id)})` : ''} and the name is correct.</span></label>
+      <p class="small muted">The name comes from the staff record. If it is wrong, do not submit — ask HR to correct the record.</p>`,
+    onOk: (f) => { if (!f.nameok.checked) throw new Error('Tick the box to confirm the claimant name.'); CMS_NAME_CONFIRMED = true; } });
 
   // ---------------------------------------------------------------- shell
   // the app page lives in app/ (its own install scope); files stay at the site root, so relative paths get CMS_ROOT
@@ -1241,7 +1256,7 @@
   }
 
   // values in a claim, shown as label / value pairs and tables
-  const SKIP = /^(id|submitted_by|approved_by|disapproved_by|done_by|revision_returned_by|ledger_account_id|fund_in_transaction_id|purchase_out_transaction_id|pdf_url|deleted_at|deleted_by_name|approval_token|updated_at)$/;
+  const SKIP = /^(id|_name_on_form|person_id|name_confirmed_at|submitted_by|approved_by|disapproved_by|done_by|revision_returned_by|ledger_account_id|fund_in_transaction_id|purchase_out_transaction_id|pdf_url|deleted_at|deleted_by_name|approval_token|updated_at)$/;
   const nice = (k) => String(k).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()).replace(/\bRm\b/, 'RM').replace(/\bKm\b/, 'km');
   const showVal = (v, k) => {
     if (v === true) return 'Yes'; if (v === false) return 'No';
@@ -1461,7 +1476,7 @@
         const box = $('.claim-body', wrap); const head = $('.modal-head h3', wrap);
         const load = async () => {
           let d;
-          try { d = await API.rpc('cms_claim', { p_form: form, p_id: id }); upKeys(d.claim, 'claimed_by', 'approved_by_name', 'name'); } catch (e) { box.innerHTML = `<p class="form-err">${esc(e.message)}</p>`; return; }
+          try { d = await API.rpc('cms_claim', { p_form: form, p_id: id }); upKeys(d.claim, 'claimed_by', 'approved_by_name', 'name'); claimantFromRecord(d); } catch (e) { box.innerHTML = `<p class="form-err">${esc(e.message)}</p>`; return; }
           const row = (await loadClaims(form)).find((r) => r.id === id) || {};
           const c = d.claim; const p = d.processing || {}; const fin = d.finance || {};
           head.textContent = `${row.form_name || form.toUpperCase()} · ${row.serial_no || c.serial_no || ''}`;
@@ -1469,7 +1484,7 @@
           const canPro = d.can_edit && row.processing_eligible; const paid = row.payment_status === 'done';
           box.innerHTML = `
             <div class="claim-top">${stageTag(row)}<span class="claim-amt">${fmtAmt(row)}</span>
-              <span class="muted">${esc(row.claimant_name || '')}${d.person ? ` · <a href="#/people?q=${encodeURIComponent(d.person.employee_id || row.claimant_name)}" data-x>${esc(d.person.employee_id || 'Employee Master')}</a>` : ' · not matched to the Employee Master'} · ${esc(d.company_code ? coShort(d.company_code) : '—')}</span>${(() => { const typed = c.claimed_by || c.claimant_name || c.emp_name || c.teacher_name || ''; return d.person && typed && typed.trim().toUpperCase() !== String(d.person.name || '').trim().toUpperCase() ? `<small class="sub">Name on form: ${esc(typed)}</small>` : ''; })()}</div>
+              <span class="muted">${esc(row.claimant_name || '')}${d.person ? ` · <a href="#/people?q=${encodeURIComponent(d.person.employee_id || row.claimant_name)}" data-x>${esc(d.person.employee_id || 'Employee Master')}</a>` : ' · not matched to the Employee Master'} · ${esc(d.company_code ? coShort(d.company_code) : '—')}</span>${(() => { const typed = c._name_on_form || ''; return d.person && typed && typed.trim().toUpperCase() !== String(d.person.name || '').trim().toUpperCase() ? `<small class="sub">Name on form: ${esc(typed)}</small>` : ''; })()}</div>
             ${row.stage === 'approval' ? (d.is_mine ? `<div class="claim-note">${icon('shield')}<div><b>Your own claim</b><p>Someone else must decide this claim${d.needs_director ? ': the CEO / a Director' : ''}.</p></div></div>`
               : d.needs_director && !d.is_director ? `<div class="claim-note">${icon('shield')}<div><b>Waiting for CEO / Director</b><p>This claim was submitted by a Super Admin or Admin, so only the CEO / a Director can approve or disapprove it.</p></div></div>`
               : d.can_approve && DECIDABLE.includes(form) ? `<div class="claim-note decide">${icon('check-circle')}<div><b>Waiting for ${form.startsWith('tec') ? 'you to mark it as done' : 'your decision'}</b><p>${form.startsWith('tec') ? 'Recorded with your name and the time, as in MEG-TEC.' : `Approving records your name, the time and an approval code, creates the signed PDF (the same one ${esc(app)} makes) and emails the claimant.`}</p></div>
@@ -4472,7 +4487,7 @@
     let saving = null; let dirty = false; let timer = null;
     const body = $('#scf-body', el);
     const total = () => D.rows.reduce((s, r) => s + (parseFloat(r.amount) || 0), 0);
-    const payload = () => ({ person_id: C.behalf ? C.id : null, company: D.company, period_from: D.period_from, period_to: D.period_to, period_year: D.period_year,
+    const payload = () => ({ person_id: C.behalf ? C.id : null, name_confirmed: CMS_NAME_CONFIRMED, company: D.company, period_from: D.period_from, period_to: D.period_to, period_year: D.period_year,
       payment_method: D.payment_method, rows: D.rows.map((r) => ({ date: r.date, supplier: r.supplier, item: r.item, amount: r.amount === '' ? 0 : Number(r.amount), remarks: r.remarks || '', receipts: r.receipts })) });
     const status = (t, tone) => { const s = $('#scf-st', body); if (s) { s.textContent = t; s.className = `small ${tone || 'muted'}`; } };
     async function save(submit = false) {
@@ -4567,7 +4582,7 @@
         return;
       }
       if (e.target.closest('[data-submit]')) {
-        const ok = await confirmBox('Submit this claim?', `<b>${esc(C.name)}</b> · ${esc(D.period_from)}${D.period_to !== D.period_from ? ` – ${esc(D.period_to)}` : ''} ${esc(D.period_year)} · ${D.rows.length} line${D.rows.length === 1 ? '' : 's'} · <b>${money(total())}</b><br><small class="muted">After submitting you cannot change it. Payroll / Accounts will check and pay it.</small>`, 'Submit', false);
+        CMS_NAME_CONFIRMED = false; const ok = await confirmClaimant('Submit this claim?', `<b>${esc(C.name)}</b> · ${esc(D.period_from)}${D.period_to !== D.period_from ? ` – ${esc(D.period_to)}` : ''} ${esc(D.period_year)} · ${D.rows.length} line${D.rows.length === 1 ? '' : 's'} · <b>${money(total())}</b><br><small class="muted">After submitting you cannot change it. Payroll / Accounts will check and pay it.</small>`, C);
         if (!ok) return;
         clearTimeout(timer);
         try {
@@ -4633,7 +4648,7 @@
     let saving = null; let dirty = false; let timer = null; let warns = [];
     const body = $('#ot-body', el);
     const total = () => D.entries.reduce((s, e) => s + otHrs(e), 0);
-    const payload = () => ({ person_id: C.behalf ? C.id : null, company: D.company, month: D.month, year: D.year, working_from: D.working_from, working_to: D.working_to,
+    const payload = () => ({ person_id: C.behalf ? C.id : null, name_confirmed: CMS_NAME_CONFIRMED, company: D.company, month: D.month, year: D.year, working_from: D.working_from, working_to: D.working_to,
       department: D.department, designation: D.designation, entries: D.entries.filter((e) => e.date).map((e) => ({ ...e, meal: e.meal || '0' })) });
     const status = (t, tone) => { const s = $('#ot-st', body); if (s) { s.textContent = t; s.className = `small ${tone || 'muted'}`; } };
     const showWarn = () => { const w = $('#ot-warn', body); if (w) w.innerHTML = warns.length ? `<div class="warn-box small"><b>Please check (Employment Act limits):</b><ul>${warns.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>You can still submit; the approver sees this too.</div>` : ''; };
@@ -4720,7 +4735,7 @@
         if (D.entries.some((x) => !x.date)) { toast('Choose the day for every entry (or remove it).', 'err'); return; }
         clearTimeout(timer);
         try { await save(); } catch (x) { toast(x.message, 'err'); return; }
-        const ok = await confirmBox('Submit this claim for approval?', `<b>${esc(C.name)}</b> · ${esc(MONTHS[D.month - 1])} ${esc(D.year)} · <b>${total().toFixed(2)} hours</b>${warns.length ? `<br><span class="warn-txt small">${warns.length} Employment Act reminder${warns.length > 1 ? 's' : ''} (shown on the page); the approver sees them too.</span>` : ''}<br><small class="muted">After submitting you cannot change it.</small>`, 'Submit', false);
+        CMS_NAME_CONFIRMED = false; const ok = await confirmClaimant('Submit this claim for approval?', `<b>${esc(C.name)}</b> · ${esc(MONTHS[D.month - 1])} ${esc(D.year)} · <b>${total().toFixed(2)} hours</b>${warns.length ? `<br><span class="warn-txt small">${warns.length} Employment Act reminder${warns.length > 1 ? 's' : ''} (shown on the page); the approver sees them too.</span>` : ''}<br><small class="muted">After submitting you cannot change it.</small>`, C);
         if (!ok) return;
         try {
           const r = await save(true);
@@ -4769,7 +4784,7 @@
     const km = () => D.trips.reduce((s, t) => s + (parseFloat(t.distance_km) || 0), 0);
     let saving = null; let dirty = false; let timer = null;
     const body = $('#mt-body', el);
-    const payload = () => ({ person_id: C.behalf ? C.id : null, company: D.company, trips: D.trips.map((t) => ({ ...t, distance_km: t.distance_km === '' ? 0 : Number(t.distance_km) })) });
+    const payload = () => ({ person_id: C.behalf ? C.id : null, name_confirmed: CMS_NAME_CONFIRMED, company: D.company, trips: D.trips.map((t) => ({ ...t, distance_km: t.distance_km === '' ? 0 : Number(t.distance_km) })) });
     const status = (t, tone) => { const s = $('#mt-st', body); if (s) { s.textContent = t; s.className = `small ${tone || 'muted'}`; } };
     async function save(submit = false) {
       if (saving) await saving;
@@ -4843,7 +4858,7 @@
       const im = e.target.closest('.scf-t img'); if (im?.src) { window.open(im.src, '_blank', 'noopener'); return; }
       if (e.target.closest('[data-save]')) { clearTimeout(timer); try { await save(); toast('Draft saved'); } catch (x) { toast(x.message, 'err'); } return; }
       if (e.target.closest('[data-submit]')) {
-        const ok = await confirmBox('Submit this claim for approval?', `<b>${esc(C.name)}</b> · ${D.trips.length} trip${D.trips.length === 1 ? '' : 's'} · <b>${km().toFixed(2)} km · ${money(Math.round(km() * rate() * 100) / 100)}</b><br><small class="muted">After submitting you cannot change it.</small>`, 'Submit', false);
+        CMS_NAME_CONFIRMED = false; const ok = await confirmClaimant('Submit this claim for approval?', `<b>${esc(C.name)}</b> · ${D.trips.length} trip${D.trips.length === 1 ? '' : 's'} · <b>${km().toFixed(2)} km · ${money(Math.round(km() * rate() * 100) / 100)}</b><br><small class="muted">After submitting you cannot change it.</small>`, C);
         if (!ok) return;
         clearTimeout(timer);
         try {
