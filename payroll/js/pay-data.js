@@ -34,7 +34,8 @@ export async function loadPayTypes(sb) {
 export async function loadPayInputs(sb, fromPeriod, toPeriod) {
   const from = periodOf(fromPeriod), to = lastDayOfMonth(toPeriod);
   const [time, leave, buybacks] = await Promise.all([
-    fetchAll(() => sb.from('eppd_time_entries').select('employee_id,work_date,category,hours').gte('work_date', from).lte('work_date', to)),
+    // v2026.12.02: entries worked in the months, plus late claims paid in them (pay_period)
+    fetchAll(() => sb.from('eppd_time_entries').select('employee_id,work_date,category,hours,pay_period').or(`and(work_date.gte.${from},work_date.lte.${to}),and(pay_period.gte.${from},pay_period.lte.${to})`).order('id')),
     // unpaid leave and unpaid hours start in the month; maternity leave may have started earlier (v2026.11.05)
     fetchAll(() => sb.from('eppd_leave_records').select('employee_id,leave_type,date_from,date_to,days,hours,status,details').in('leave_type', ['UPL', 'UPH', 'MTL']).lte('date_from', to).gte('date_to', from)),
     fetchAll(() => sb.from('eppd_leave_adjustments').select('id,employee_id,days,buyback_pct,close_year').eq('kind', 'buyback').eq('source', 'year_close')),

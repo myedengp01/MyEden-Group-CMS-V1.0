@@ -4,7 +4,7 @@ import { h, clear, openModal, field, toast, failed, fmtDate } from './ui.js';
 import { OT_CATEGORIES, rateHours, normaliseName, nameKeys, sameName, otcfToEntries, hoursBetween } from './engines/ot.js';
 export { hoursBetween };
 import { todayIso } from './engines/employee.js';
-import { mf, megformsConfigured, fetchApprovedOtcf } from './megforms.js';
+import { mf, megformsConfigured, fetchApprovedOtcf, fetchEarlierApprovedOtcf } from './megforms.js';
 
 export const CATS = Object.keys(OT_CATEGORIES);
 /** Add or edit one overtime / hours entry. Hours are worked out from From–To (less the break) unless typed. */
@@ -54,9 +54,19 @@ export async function pullOtcf(ctx, { month, people, entries, onlyEmployeeId = n
   const holder = h('div', { class: 'loading' }, 'Reading approved claims from OTCF…');
   const close = openModal({ title: `Pull OTCF claims · ${month}`, wide: true, body: holder, actions: [] });
   try {
-    const [subs, linksRes, polRes] = await Promise.all([fetchApprovedOtcf(Number(month.slice(0, 4)), Number(month.slice(5, 7))),
-      ctx.sb.from('eppd_otcf_links').select('otcf_name,employee_id'), ctx.sb.from('eppd_policies').select('value').eq('key', 'payroll').maybeSingle()]);
+    const [subs, linksRes, polRes, earlier, runsRes] = await Promise.all([fetchApprovedOtcf(Number(month.slice(0, 4)), Number(month.slice(5, 7))),
+      ctx.sb.from('eppd_otcf_links').select('otcf_name,employee_id'), ctx.sb.from('eppd_policies').select('value').eq('key', 'payroll').maybeSingle(),
+      fetchEarlierApprovedOtcf(Number(month.slice(0, 4)), Number(month.slice(5, 7))).catch(() => []), ctx.sb.from('eppd_pay_runs').select('period,status,finalised_at')]);
     payPol = polRes?.data?.value || {};
+    // v2026.12.02: late claims = for a month whose payroll is finalised, submitted after it was finalised, and not pulled yet
+    const runOf = new Map((runsRes?.data || []).map((r) => [String(r.period).slice(0, 7), r]));
+    let late = earlier.filter((x) => { const r = runOf.get(`${x.year}-${String(x.month).padStart(2, '0')}`);
+      return r && r.status === 'finalised' && r.finalised_at && x.submitted_at && x.submitted_at > r.finalised_at; });
+    if (late.length) {
+      const got = await ctx.sb.from('eppd_time_entries').select('otcf_submission_id').in('otcf_submission_id', late.map((x) => String(x.id)));
+      const done = new Set((got.data || []).map((e) => e.otcf_submission_id)); late = late.filter((x) => !done.has(String(x.id)));
+    }
+    subs.late = late; subs.runOf = runOf;
     // who each claim is for: the person chosen in the OTCF form, and the person behind the claimant's login (for suggestions)
     let who = { users: [], people: [] };
     try { const r = await ctx.sb.rpc('cms_otcf_claimants', { p_users: [...new Set(subs.map((x) => x.submitted_by).filter(Boolean))], p_people: [...new Set(subs.map((x) => x.person_id).filter(Boolean))] }); if (!r.error && r.data) who = r.data; } catch { /* suggestions are optional */ }
@@ -97,12 +107,22 @@ export async function pullOtcf(ctx, { month, people, entries, onlyEmployeeId = n
     };
     const pulled = new Set(entries.filter((e) => e.otcf_submission_id).map((e) => e.otcf_submission_id));
     const fresh = subs.filter((x) => !pulled.has(String(x.id)));
+    const late = subs.late || []; const runOf = subs.runOf || new Map();
+    const lateSel = new Map();         // claim id → employee id, ticked "pay this month"
+    const ymOf = (x) => `${x.year}-${String(x.month).padStart(2, '0')}`;
     const box = h('div', {});
     const HOW = { form: 'chosen in the OTCF form', link: 'matched before', name: 'same name', picked: 'you matched it' };
     const drawReview = () => {
       const D = new Map(fresh.map((x) => [String(x.id), decide(x)]));
       const res = otcfToEntries(fresh, (name, sub) => D.get(String(sub.id))?.emp || null, (p) => rateHours(p.employment, payPol, month, p.salary?.pay_basis || p.pay_basis).hours);
       const only = onlyEmployeeId ? byId.get(onlyEmployeeId) : null;
+      // late claims HR ticked: priced on the hours of the month worked, paid in this month
+      for (const x of late.filter((c) => lateSel.has(String(c.id)))) {
+        const emp = byId.get(Number(lateSel.get(String(x.id)))); if (!emp) continue;
+        const r = otcfToEntries([x], () => emp, (p) => rateHours(p.employment, payPol, ymOf(x), p.salary?.pay_basis || p.pay_basis).hours);
+        res.entries.push(...r.entries.map((e) => ({ ...e, pay_period: `${month}-01`, note: `${e.note} · late claim for ${ymOf(x)}` })));
+        res.skipped += r.skipped;
+      }
       if (onlyEmployeeId) res.entries = res.entries.filter((e) => e.employee_id === onlyEmployeeId);
       const open = fresh.filter((x) => !D.get(String(x.id)).emp);
       const mine = only ? fresh.filter((x) => D.get(String(x.id)).emp?.id === only.id) : [];
@@ -120,17 +140,34 @@ export async function pullOtcf(ctx, { month, people, entries, onlyEmployeeId = n
           h('span', { class: 'small muted', style: 'min-width:9rem' }, `${x.serial_no || ''} · ${hrs(x)} h`), sel, h('label', { class: 'check-row small' }, ok, 'This is the right person'),
           d.suggest ? h('span', { class: 'tag info' }, d.how === 'login' ? 'Suggested from the login that submitted it' : 'Suggested: similar name') : h('span', { class: 'tag warn' }, 'Choose the employee'));
       });
+      const myLate = only ? late.filter((x) => { const d = decide(x); return (d.emp || d.suggest)?.id === only.id || lateSel.get(String(x.id)) === only.id; }) : late;
+      const lateRows = myLate.map((x) => {
+        const d = decide(x); const pre = lateSel.get(String(x.id)) ?? (d.emp || d.suggest)?.id ?? '';
+        const sel = h('select', { 'aria-label': `Employee for late claim ${x.serial_no || x.id}` }, h('option', { value: '' }, 'Choose the employee'),
+          people.filter((p) => p.status?.key !== 'former' || p.id === pre).map((p) => h('option', { value: p.id, selected: p.id === pre }, `${p.full_name}${p.emp_id ? ` (${p.emp_id})` : ''}`)));
+        const ok = h('input', { type: 'checkbox', checked: lateSel.has(String(x.id)), 'aria-label': `Pay late claim ${x.serial_no || x.id} this month`, 'data-late': String(x.id) });
+        const apply = () => { if (ok.checked && sel.value) lateSel.set(String(x.id), Number(sel.value)); else { lateSel.delete(String(x.id)); if (ok.checked && !sel.value) { ok.checked = false; toast('Choose the employee first.', 'error'); } } drawReview(); };
+        sel.addEventListener('change', () => { if (ok.checked) apply(); }); ok.addEventListener('change', apply);
+        const r = runOf.get(ymOf(x));
+        return h('div', { class: 'check-row', style: 'margin-bottom:.5rem;flex-wrap:wrap;gap:.5rem' },
+          h('label', { class: 'check-row small' }, ok, h('b', {}, 'Pay this month')),
+          h('span', { style: 'min-width:16rem' }, h('b', {}, x.serial_no || x.id), ` · ${hrs(x)} h · “${x.emp_name}”`),
+          h('span', { class: 'tag warn' }, `${new Date(`${ymOf(x)}-01T00:00:00`).toLocaleDateString('en-MY', { month: 'short', year: 'numeric' })} · submitted ${fmtDate(String(x.submitted_at).slice(0, 10))} · late`),
+          sel, r ? h('span', { class: 'small muted' }, `${ymOf(x)} payroll finalised ${fmtDate(String(r.finalised_at).slice(0, 10))}`) : null);
+      });
       clear(box).append(
         h('p', {}, `Signed in as ${mfEmail}. ${subs.length} approved claim${subs.length === 1 ? '' : 's'} for ${month}; ${subs.length - fresh.length} already pulled.${only ? ` Showing ${only.full_name} only.` : ''}`),
         only ? h('div', { class: 'block', style: 'margin:.6rem 0' }, h('h3', {}, mine.length ? `${mine.length} approved claim${mine.length === 1 ? '' : 's'} for ${only.full_name}` : `No claim matched to ${only.full_name} yet`),
           mine.length ? h('ul', { class: 'small' }, mine.map((x) => claimLine(x, D.get(String(x.id))))) : h('p', { class: 'small muted' }, open.length ? 'If one of the claims below is hers / his, choose the name and tick it.' : 'No approved OTCF claim for this month.')) : null,
+        lateRows.length ? h('div', { class: 'block late-claims', style: 'margin:.8rem 0' }, h('h3', {}, `Late claims from earlier months (${lateRows.length})`),
+          h('p', { class: 'small muted', style: 'margin:.3rem 0 .6rem' }, 'Approved after that month’s payroll was finalised, so they were never paid. Tick to pay them this month; the hours are paid at the rate of the month the work was done, and the payslip names that month.'), lateRows) : null,
         openRows.length ? h('div', { class: 'block', style: 'margin:.8rem 0' }, h('h3', {}, `Claims to match (${openRows.length})`),
           h('p', { class: 'small muted', style: 'margin:.3rem 0 .6rem' }, 'The name in OTCF did not match the payroll name. Check the suggestion, or choose the employee, and tick. Your choice is remembered for next time.'), openRows) : null,
         res.entries.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'data' },
           h('thead', {}, h('tr', {}, ['Employee', 'Date', 'Category', 'Hours', 'Claim'].map((t) => h('th', {}, t)))),
           h('tbody', {}, res.entries.map((e) => h('tr', {}, h('td', {}, byId.get(e.employee_id)?.full_name), h('td', {}, fmtDate(e.work_date)),
-            h('td', {}, OT_CATEGORIES[e.category].label), h('td', { class: 'num' }, e.hours), h('td', { class: 'small muted' }, `${e.otcf_serial || e.otcf_submission_id}${subOf.get(e.otcf_submission_id)?.emp_name ? ` · “${subOf.get(e.otcf_submission_id).emp_name}”` : ''}`))))))
-          : h('p', { class: 'empty-state' }, fresh.length ? (only ? `Nothing to add for ${only.full_name} yet.` : 'Match the claims above to see the lines.') : 'Nothing new to pull for this month.'),
+            h('td', {}, OT_CATEGORIES[e.category].label, e.pay_period ? h('span', { class: 'tag warn', style: 'margin-left:.3rem' }, 'late claim') : null), h('td', { class: 'num' }, e.hours), h('td', { class: 'small muted' }, `${e.otcf_serial || e.otcf_submission_id}${subOf.get(e.otcf_submission_id)?.emp_name ? ` · “${subOf.get(e.otcf_submission_id).emp_name}”` : ''}`))))))
+          : h('p', { class: 'empty-state' }, fresh.length ? (only ? `Nothing to add for ${only.full_name} yet.` : 'Match the claims above to see the lines.') : lateRows.length ? 'Tick a late claim above to add it.' : 'Nothing new to pull for this month.'),
         res.skipped ? h('p', { class: 'small muted' }, `${res.skipped} line(s) had hours but no usable claim type or date and were left out.`) : null);
       box.result = res;
     };

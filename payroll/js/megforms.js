@@ -21,6 +21,15 @@ export async function fetchApprovedOtcf(year, month) {
   return data || [];
 }
 
+/** v2026.12.02: approved OTCF claims for the 12 months before year/month (late claims are picked from these). */
+export async function fetchEarlierApprovedOtcf(year, month) {
+  const cur = year * 12 + (month - 1);
+  const cols = 'id,serial_no,emp_name,company_code,department,month,year,line_items,status,approved_at,approved_by_name,submitted_by,submitted_at,total_hours,person_id';
+  const { data, error } = await mf.from('otcf_submissions').select(cols).eq('status', 'approved').is('deleted_at', null).gte('year', year - 1).lte('year', year);
+  if (error) throw error;
+  return (data || []).filter((x) => { const k = Number(x.year) * 12 + (Number(x.month) - 1); return k < cur && k >= cur - 12; });
+}
+
 /**
  * Approved claims (SCF / MTCF) from the MEG-FORMS admin view all_submissions_view, normalised.
  * forms: ['scf','mtcf']. Rows already soft-deleted are left out. Column names differ a little between forms,

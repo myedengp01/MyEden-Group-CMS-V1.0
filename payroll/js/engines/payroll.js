@@ -118,6 +118,9 @@ export function buildAutoItems(ctx) {
   const salary = ctx.salary;
   const win = ctx.window || activeWindow(period, employment, assignment);
   const R = ratesOfPay(salary, employment, pol, period);
+  // v2026.12.02: entries worked in an earlier month (late OTCF claims, paid this month) are kept apart
+  const curTime = time.filter((e) => !e.work_date || periodOf(e.work_date) >= period);
+  const lateTime = time.filter((e) => e.work_date && periodOf(e.work_date) < period);
   const capNote = R.capped ? ` (÷ ${fmt(R.normal, R.normal % 1 ? 1 : 0)} h, EA)` : '';
   const add = (code, f) => { const t = T(code); if (!t) { warnings.push({ level: 'warn', text: `Payment type ${code} is missing; ${f.label || code} was left out.` }); return; } items.push(itemFromType(t, f)); };
 
@@ -133,7 +136,7 @@ export function buildAutoItems(ctx) {
         note: `${win.days} of ${win.calDays} days (${ranges}); RM${fmt(R.full)} ÷ ${win.calDays} × ${win.days}` });
     } else add('BASIC', { key: 'BASIC', amount: R.full, rate: R.full, note: null });
   } else if (salary && R.basis === 'hourly') {
-    const hrs = r2(time.filter((e) => e.category === 'PT_HOURS').reduce((s, e) => s + Number(e.hours || 0), 0));
+    const hrs = r2(curTime.filter((e) => e.category === 'PT_HOURS').reduce((s, e) => s + Number(e.hours || 0), 0));
     add('BASIC', { key: 'BASIC', amount: R.hrp * hrs, qty: hrs, unit: 'hours', rate: R.hrp, note: `${fmt(hrs)} h × RM${fmt(R.hrp)}` });
     if (!hrs && primary) warnings.push({ level: 'warn', text: 'Hourly-paid, but no part-time hours recorded this month (Time & leave › Overtime & hours).' });
   }
@@ -174,29 +177,43 @@ export function buildAutoItems(ctx) {
   }
 
   // ---- overtime (Employment Act rates) ----
-  const cat = (c) => time.filter((e) => e.category === c && Number(e.hours) > 0);
-  const hrs = (list) => r2(list.reduce((s, e) => s + Number(e.hours || 0), 0));
-  const rates = pol.rates;
-  const otMult = n(employment?.ot_multiplier) ?? rates.OT_NORMAL;
-  if (R.hrp > 0) {
-    const otN = cat('OT_NORMAL'), otO = cat('OT_OFFDAY');
-    if (otN.length) add('OT_NORMAL', { key: 'OT:OT_NORMAL', label: 'Overtime (normal day)', amount: hrs(otN) * R.hrp * otMult, qty: hrs(otN), unit: 'hours', rate: R.hrp * otMult, note: `${fmt(hrs(otN))} h × RM${fmt(R.hrp)} × ${otMult}${capNote}` });
-    if (otO.length) add('OT_NORMAL', { key: 'OT:OT_OFFDAY', label: 'Overtime (off day)', amount: hrs(otO) * R.hrp * rates.OT_OFFDAY, qty: hrs(otO), unit: 'hours', rate: R.hrp * rates.OT_OFFDAY, note: `${fmt(hrs(otO))} h × RM${fmt(R.hrp)} × ${rates.OT_OFFDAY}${capNote}` });
-    const rdH = cat('RD_HALF'), rdF = cat('RD_FULL'), rdX = cat('RD_EXCESS');
-    if (rdH.length) add('OT_RESTDAY', { key: 'OT:RD_HALF', label: 'Rest day (up to half a day)', amount: rdH.length * R.orp * rates.RD_HALF, qty: rdH.length, unit: 'days', rate: R.orp * rates.RD_HALF, note: `${rdH.length} day(s) × half a day's pay (RM${fmt(R.orp)} ÷ 2)` });
-    if (rdF.length) add('OT_RESTDAY', { key: 'OT:RD_FULL', label: 'Rest day (more than half a day)', amount: rdF.length * R.orp * rates.RD_FULL, qty: rdF.length, unit: 'days', rate: R.orp * rates.RD_FULL, note: `${rdF.length} day(s) × one day's pay (RM${fmt(R.orp)})` });
-    if (rdX.length) add('OT_RESTDAY', { key: 'OT:RD_EXCESS', label: 'Rest day (beyond normal hours)', amount: hrs(rdX) * R.hrp * rates.RD_EXCESS, qty: hrs(rdX), unit: 'hours', rate: R.hrp * rates.RD_EXCESS, note: `${fmt(hrs(rdX))} h × RM${fmt(R.hrp)} × ${rates.RD_EXCESS}${capNote}` });
-    const phN = cat('PH_NORMAL'), phX = cat('PH_EXCESS');
-    if (phN.length) add('OT_PH', { key: 'OT:PH_NORMAL', label: 'Public holiday (normal hours)', amount: phN.length * R.orp * rates.PH_NORMAL, qty: phN.length, unit: 'days', rate: R.orp * rates.PH_NORMAL, note: `${phN.length} day(s) × two days' pay (RM${fmt(R.orp)} × 2)` });
-    if (phX.length) add('OT_PH', { key: 'OT:PH_EXCESS', label: 'Public holiday (beyond normal hours)', amount: hrs(phX) * R.hrp * rates.PH_EXCESS, qty: hrs(phX), unit: 'hours', rate: R.hrp * rates.PH_EXCESS, note: `${fmt(hrs(phX))} h × RM${fmt(R.hrp)} × ${rates.PH_EXCESS}${capNote}` });
-    // the workbook's "Err" checks, as warnings
-    const half = R.normal / 2;
-    for (const e of rdH) if (Number(e.hours) > half + 1e-9) warnings.push({ level: 'warn', text: `Rest day ${e.work_date}: ${e.hours} h is more than half a day (${half} h). Should it be "more than half a day"?` });
-    for (const e of rdF) if (Number(e.hours) > R.normal + 1e-9) warnings.push({ level: 'warn', text: `Rest day ${e.work_date}: ${e.hours} h is more than a normal day (${R.normal} h). Record the extra hours as "beyond normal hours".` });
-    for (const e of phN) if (Number(e.hours) > R.normal + 1e-9) warnings.push({ level: 'warn', text: `Public holiday ${e.work_date}: ${e.hours} h is more than a normal day (${R.normal} h). Record the extra hours as "beyond normal hours".` });
-  } else if (time.some((e) => e.category !== 'PT_HOURS' && Number(e.hours) > 0)) {
+  // v2026.12.02: late OTCF claims (worked in an earlier, finalised month) are paid this month at the rate of the month worked
+  const otBlock = (list, R, capNote, sfx, kp) => {
+    const cat = (c) => list.filter((e) => e.category === c && Number(e.hours) > 0);
+    const hrs = (list) => r2(list.reduce((s, e) => s + Number(e.hours || 0), 0));
+    const rates = pol.rates;
+    const otMult = n(employment?.ot_multiplier) ?? rates.OT_NORMAL;
+    if (R.hrp > 0) {
+      const otN = cat('OT_NORMAL'), otO = cat('OT_OFFDAY');
+      if (otN.length) add('OT_NORMAL', { key: kp + 'OT:OT_NORMAL', label: 'Overtime (normal day)' + sfx, amount: hrs(otN) * R.hrp * otMult, qty: hrs(otN), unit: 'hours', rate: R.hrp * otMult, note: `${fmt(hrs(otN))} h × RM${fmt(R.hrp)} × ${otMult}${capNote}` });
+      if (otO.length) add('OT_NORMAL', { key: kp + 'OT:OT_OFFDAY', label: 'Overtime (off day)' + sfx, amount: hrs(otO) * R.hrp * rates.OT_OFFDAY, qty: hrs(otO), unit: 'hours', rate: R.hrp * rates.OT_OFFDAY, note: `${fmt(hrs(otO))} h × RM${fmt(R.hrp)} × ${rates.OT_OFFDAY}${capNote}` });
+      const rdH = cat('RD_HALF'), rdF = cat('RD_FULL'), rdX = cat('RD_EXCESS');
+      if (rdH.length) add('OT_RESTDAY', { key: kp + 'OT:RD_HALF', label: 'Rest day (up to half a day)' + sfx, amount: rdH.length * R.orp * rates.RD_HALF, qty: rdH.length, unit: 'days', rate: R.orp * rates.RD_HALF, note: `${rdH.length} day(s) × half a day's pay (RM${fmt(R.orp)} ÷ 2)` });
+      if (rdF.length) add('OT_RESTDAY', { key: kp + 'OT:RD_FULL', label: 'Rest day (more than half a day)' + sfx, amount: rdF.length * R.orp * rates.RD_FULL, qty: rdF.length, unit: 'days', rate: R.orp * rates.RD_FULL, note: `${rdF.length} day(s) × one day's pay (RM${fmt(R.orp)})` });
+      if (rdX.length) add('OT_RESTDAY', { key: kp + 'OT:RD_EXCESS', label: 'Rest day (beyond normal hours)' + sfx, amount: hrs(rdX) * R.hrp * rates.RD_EXCESS, qty: hrs(rdX), unit: 'hours', rate: R.hrp * rates.RD_EXCESS, note: `${fmt(hrs(rdX))} h × RM${fmt(R.hrp)} × ${rates.RD_EXCESS}${capNote}` });
+      const phN = cat('PH_NORMAL'), phX = cat('PH_EXCESS');
+      if (phN.length) add('OT_PH', { key: kp + 'OT:PH_NORMAL', label: 'Public holiday (normal hours)' + sfx, amount: phN.length * R.orp * rates.PH_NORMAL, qty: phN.length, unit: 'days', rate: R.orp * rates.PH_NORMAL, note: `${phN.length} day(s) × two days' pay (RM${fmt(R.orp)} × 2)` });
+      if (phX.length) add('OT_PH', { key: kp + 'OT:PH_EXCESS', label: 'Public holiday (beyond normal hours)' + sfx, amount: hrs(phX) * R.hrp * rates.PH_EXCESS, qty: hrs(phX), unit: 'hours', rate: R.hrp * rates.PH_EXCESS, note: `${fmt(hrs(phX))} h × RM${fmt(R.hrp)} × ${rates.PH_EXCESS}${capNote}` });
+      // the workbook's "Err" checks, as warnings
+      const half = R.normal / 2;
+      for (const e of rdH) if (Number(e.hours) > half + 1e-9) warnings.push({ level: 'warn', text: `Rest day ${e.work_date}: ${e.hours} h is more than half a day (${half} h). Should it be "more than half a day"?` });
+      for (const e of rdF) if (Number(e.hours) > R.normal + 1e-9) warnings.push({ level: 'warn', text: `Rest day ${e.work_date}: ${e.hours} h is more than a normal day (${R.normal} h). Record the extra hours as "beyond normal hours".` });
+      for (const e of phN) if (Number(e.hours) > R.normal + 1e-9) warnings.push({ level: 'warn', text: `Public holiday ${e.work_date}: ${e.hours} h is more than a normal day (${R.normal} h). Record the extra hours as "beyond normal hours".` });
+    }
+    return true;
+  };
+  if (R.hrp > 0) otBlock(curTime, R, capNote, '', '');
+  else if (curTime.some((e) => e.category !== 'PT_HOURS' && Number(e.hours) > 0)) {
     warnings.push({ level: 'warn', text: 'Overtime recorded, but there is no salary to work out the rate.' });
   }
+  const lateMonths = [...new Set(lateTime.filter((e) => e.category !== 'PT_HOURS' && Number(e.hours) > 0).map((e) => periodOf(e.work_date)))].sort();
+  for (const m of lateMonths) {
+    const Rm = ratesOfPay(salaryForMonth(assignment?.salary_history || [], m) || salary, employment, pol, m);
+    const capM = Rm.capped ? ` (÷ ${fmt(Rm.normal, Rm.normal % 1 ? 1 : 0)} h, EA)` : '';
+    if (Rm.hrp > 0) otBlock(lateTime.filter((e) => periodOf(e.work_date) === m), Rm, capM, ` — ${monthLabel(m)}, late claim`, `LATE:${m}:`);
+    else warnings.push({ level: 'warn', text: `Late overtime claim for ${monthLabel(m)}, but there is no salary for that month to work out the rate.` });
+  }
+  if (lateTime.some((e) => e.category === 'PT_HOURS')) warnings.push({ level: 'warn', text: 'Part-time hours from an earlier month were left out; add them by hand if they are owed.' });
 
   // ---- recurring allowances and personal deductions for this company ----
   for (const a of allowancesForMonth(allowances, period)) {
@@ -396,7 +413,7 @@ export function buildRun(D) {
     const latest = cands[cands.length - 1].em;
     const primary = list.find((g) => g.em === latest && g.a.is_primary) || list.find((g) => g.a.is_primary) || list[0];
     const ptLine = primary.salary?.pay_basis === 'hourly' ? primary : (list.find((g) => g.salary?.pay_basis === 'hourly') || primary);
-    const time = (D.time || []).filter((e) => e.employee_id === p.id && periodOf(e.work_date) === period);
+    const time = (D.time || []).filter((e) => e.employee_id === p.id && periodOf(e.pay_period || e.work_date) === period);   // pay_period: late claims (v2026.12.02)
     const unpaidDays = r2((D.leave || []).filter((r) => r.employee_id === p.id && r.leave_type === 'UPL' && r.status !== 'cancelled' && periodOf(r.date_from) === period)
       .reduce((s, r) => s + Number(r.days || 0), 0));
     // v2026.11.05: unpaid hours (hours off) dated in the month; maternity leave days falling in the month

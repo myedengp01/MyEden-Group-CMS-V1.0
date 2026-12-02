@@ -345,13 +345,15 @@ async function renderRun(el, ctx, param) {
     const month = ymOf(); const start = D.period, end = lastDayOfMonth(D.period);
     const load = async () => {
       const [time, leave, monthOtcf] = await Promise.all([
-        fetchAll(() => ctx.sb.from('eppd_time_entries').select('*').eq('employee_id', L.employee_id).gte('work_date', start).lte('work_date', end).order('work_date')),
+        fetchAll(() => ctx.sb.from('eppd_time_entries').select('*').eq('employee_id', L.employee_id).or(`and(work_date.gte.${start},work_date.lte.${end}),pay_period.eq.${start}`).order('work_date')),
         fetchAll(() => ctx.sb.from('eppd_leave_records').select('*').eq('employee_id', L.employee_id).lte('date_from', end).gte('date_to', start).order('date_from')),
-        fetchAll(() => ctx.sb.from('eppd_time_entries').select('employee_id,otcf_submission_id').gte('work_date', start).lte('work_date', end).not('otcf_submission_id', 'is', null)),
+        fetchAll(() => ctx.sb.from('eppd_time_entries').select('employee_id,otcf_submission_id').or(`and(work_date.gte.${start},work_date.lte.${end}),pay_period.eq.${start}`).not('otcf_submission_id', 'is', null)),
       ]);
       if (!peopleCache) peopleCache = await loadPeople(ctx.sb, D.ref);
       const hourly = L.inputs?.basis === 'hourly';
-      const pt = time.filter((e) => e.category === 'PT_HOURS'); const ot = time.filter((e) => e.category !== 'PT_HOURS');
+      // entries worked here but paid in a later month (late claims) are shown there, not here
+      const here = time.filter((e) => !e.pay_period || e.pay_period === start);
+      const pt = here.filter((e) => e.category === 'PT_HOURS' && e.work_date >= start); const ot = here.filter((e) => e.category !== 'PT_HOURS');
       const ptTotal = Math.round(pt.reduce((s, e) => s + Number(e.hours), 0) * 100) / 100;
       const done = async () => { await onChanged(); };
       const ptIn = h('input', { type: 'number', step: '0.25', min: 0, value: ptTotal || '', placeholder: '0', 'aria-label': 'Total part-time hours', style: 'width:7rem;text-align:right' });
@@ -361,6 +363,7 @@ async function renderRun(el, ctx, param) {
       } }, 'Save total');
       const timeRow = (e) => h('li', {}, `${e.work_date.slice(8, 10)}/${e.work_date.slice(5, 7)} · ${OT_CATEGORIES[e.category]?.label || e.category} · ${Number(e.hours)} h`,
         e.source === 'otcf' ? h('span', { class: 'tag info', style: 'margin-left:.3rem' }, 'OTCF') : null,
+        e.work_date < start ? h('span', { class: 'tag warn', style: 'margin-left:.3rem', title: 'Worked in an earlier month; paid this month at that month’s rate' }, 'late claim') : null,
         h('button', { class: 'linkish small', type: 'button', style: 'margin-left:.4rem', onclick: () => editTimeEntry(ctx, { people: peopleCache, month, entry: e, employeeId: L.employee_id, onSaved: done }) }, 'edit'),
         h('button', { class: 'linkish small', type: 'button', style: 'margin-left:.4rem', onclick: async () => {
           if (!(await confirmDialog('Remove overtime', `Remove ${OT_CATEGORIES[e.category]?.label || e.category}, ${Number(e.hours)} h on ${e.work_date}?${e.source === 'otcf' ? ' It came from an OTCF claim; you can pull the claim again later.' : ''}`, 'Remove', true))) return;

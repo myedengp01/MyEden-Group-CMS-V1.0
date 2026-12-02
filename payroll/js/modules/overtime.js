@@ -14,7 +14,8 @@ export async function render(el, ctx, params, query) {
   const start = `${month}-01`, end = lastDayOfMonth(start);
   const ref = await loadRef(ctx.sb);
   const [people, entries] = await Promise.all([loadPeople(ctx.sb, ref),
-    fetchAll(() => ctx.sb.from('eppd_time_entries').select('*').gte('work_date', start).lte('work_date', end).order('work_date'))]);
+    // v2026.12.02: hours worked this month (unless paid later as a late claim) and late claims paid this month
+    fetchAll(() => ctx.sb.from('eppd_time_entries').select('*').or(`and(work_date.gte.${start},work_date.lte.${end}),pay_period.eq.${start}`).order('work_date'))]);
   const byId = new Map(people.map((p) => [p.id, p]));
   const open = new Set();
 
@@ -57,6 +58,8 @@ export async function render(el, ctx, params, query) {
           h('span', {}, fmtDate(e.work_date)), h('b', {}, `${Number(e.hours)} h`), h('span', {}, OT_CATEGORIES[e.category].label),
           e.from_time ? h('span', { class: 'muted' }, `${String(e.from_time).slice(0, 5)}–${String(e.to_time || '').slice(0, 5)}`) : null,
           h('span', { class: `tag ${e.source === 'otcf' ? 'info' : ''}` }, e.source === 'otcf' ? 'OTCF' : e.source === 'import' ? 'Workbook' : 'Manual'),
+          e.work_date < start ? h('span', { class: 'tag warn', title: 'Worked in an earlier month; paid this month at that month’s rate' }, 'late claim') : null,
+          e.pay_period && e.pay_period !== start ? h('span', { class: 'tag', title: 'A late claim' }, `paid in ${e.pay_period.slice(0, 7)}`) : null,
           e.note ? h('span', { class: 'small muted' }, e.note) : null)),
         h('td', { class: 'actions' }, h('button', { class: 'btn sm', type: 'button', onclick: () => edit(e) }, 'Edit'),
           h('button', { class: 'btn sm ghost', type: 'button', onclick: () => remove(e) }, 'Delete'))));
