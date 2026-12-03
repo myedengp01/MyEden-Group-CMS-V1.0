@@ -8,6 +8,7 @@ import { loadPeople, loadLeaveYear, loadHolidaySet, LEAVE_LABELS } from '../leav
 import { editTimeEntry, pullOtcf } from '../time-forms.js';
 import { savePtTotal } from '../pt-hours.js';
 import { openLeaveForm } from './leave.js';
+import { payrollChecks, ackCheck, isOpen, CHECK_TITLES } from '../pay-checks.js';
 import { OT_CATEGORIES } from '../engines/ot.js';
 import { lastDayOfMonth } from '../engines/employee.js';
 import { buildRun, recomputeLine, runTotals, lineSummary, groupItems, itemFromType, itemAmount, monthLabel, periodOf, STAT_KEYS, STAT_LABELS, STAT_COLS, STAT_COLS_EE, STAT_LEGEND, statVal, r2, ageForPeriod, statutoryFlags } from '../engines/payroll.js';
@@ -163,6 +164,8 @@ async function renderRun(el, ctx, param) {
         dirty && (AP.submitted_at || AP.approved_at) ? ' The figures have changed since then; saving clears the approval and the month must be submitted again.' : ''));
     }
     if (run?.reopen_reason && !locked) n.push(h('p', { class: 'setup-warning', style: 'margin-bottom:1rem' }, `Reopened by an admin: ${run.reopen_reason}`));
+    // v2026.12.03: checks before finalising
+    if (!locked) n.push(drawChecks());
     // v2026.12.01: leavers whose final settlement HR has not confirmed yet (the default, automatic payout, is used until then)
     const unconf = locked ? [] : unconfirmedSettlements();
     if (unconf.length) n.push(h('div', { class: 'setup-warning settle-confirm', style: 'margin-bottom:1rem' },
@@ -244,6 +247,73 @@ async function renderRun(el, ctx, param) {
   }
   const drawAll = () => { drawHead(); drawTotals(); drawLines(); drawBar(); };
 
+  // ---------------------------------------------------------- checks before finalising (v2026.12.03)
+  let CK = null; let ckBusy = false; let ckShowDone = false;
+  const openChecks = () => (CK ? CK.items.filter((i) => isOpen(i, CK.acks)) : []);
+  async function refreshChecks() {
+    if (locked) return;
+    try { CK = await payrollChecks(ctx.sb, D, lines); } catch (e) { CK = { items: [], acks: new Map(), errors: [e.message || String(e)] }; }
+    drawHead();
+  }
+  function drawChecks() {
+    const box = h('div', { class: 'pay-checks setup-warning', style: 'margin-bottom:1rem' });
+    if (!CK) { box.append(h('p', { class: 'small', style: 'margin:0' }, 'Checking the month for irregularities…')); return box; }
+    const open = openChecks(); const done = CK.items.filter((i) => !isOpen(i, CK.acks));
+    if (!open.length && !CK.errors.length) {
+      box.className = 'pay-checks small'; box.append(h('p', { style: 'margin:0' }, h('b', {}, 'Checks before finalising: '), 'nothing to look at.',
+        done.length ? [` ${done.length} confirmed earlier. `, h('a', { href: '#', onclick: (e) => { e.preventDefault(); ckShowDone = !ckShowDone; drawHead(); } }, ckShowDone ? 'Hide' : 'Show')] : ''));
+      if (ckShowDone) box.append(...done.map((i) => checkRow(i, true)));
+      return box;
+    }
+    box.append(h('p', { style: 'margin:0 0 .5rem' }, h('b', {}, `Checks before finalising (${open.length}). `),
+      'Things that changed or look irregular this month. Fix them, or confirm they are right; nothing changes pay by itself.',
+      done.length ? [` ${done.length} confirmed. `, h('a', { href: '#', onclick: (e) => { e.preventDefault(); ckShowDone = !ckShowDone; drawHead(); } }, ckShowDone ? 'Hide' : 'Show')] : ''));
+    box.append(...open.map((i) => checkRow(i, false)));
+    if (ckShowDone) box.append(...done.map((i) => checkRow(i, true)));
+    if (CK.errors.length) box.append(h('p', { class: 'small muted', style: 'margin:.4rem 0 0' }, `Some checks could not run: ${CK.errors.join(' · ')}`));
+    return box;
+  }
+  function checkRow(i, isDone) {
+    const a = CK.acks.get(i.key);
+    return h('div', { class: 'check-item', 'data-check': i.key, style: 'display:flex;flex-wrap:wrap;gap:.6rem;align-items:flex-start;margin:.45rem 0;padding-top:.45rem;border-top:1px solid var(--line, #e5e7eb)' },
+      h('div', { style: 'flex:1 1 26rem' },
+        h('div', {}, h('b', {}, i.name), ' ', h('span', { class: `tag ${isDone ? 'ok' : 'warn'}` }, CHECK_TITLES[i.kind] || i.kind)),
+        h('div', {}, i.text),
+        i.detail?.length ? h('ul', { class: 'small', style: 'margin:.2rem 0 0 1rem;padding:0' }, i.detail.map((d) => h('li', {}, d))) : null,
+        isDone && a ? h('div', { class: 'small muted' }, `Confirmed${a.acked_by_name ? ` by ${a.acked_by_name}` : ''} on ${fmtDateTime(a.acked_at)}`) : null),
+      !isDone && canPrep ? h('div', { style: 'display:flex;gap:.4rem;flex-wrap:wrap' },
+        i.fix ? h('button', { class: 'btn sm primary', type: 'button', 'data-fix': i.key, onclick: () => fixCheck(i) }, i.fix.label) : null,
+        i.kind === 'changes' ? h('button', { class: 'btn sm', type: 'button', onclick: recalc }, 'Recalculate') : null,
+        h('button', { class: 'btn sm', type: 'button', 'data-ack': i.key, onclick: () => confirmCheck(i) }, 'Confirm')) : null);
+  }
+  async function confirmCheck(i) {
+    if (ckBusy) return; ckBusy = true;
+    const { error } = await ackCheck(ctx.sb, D.period, i, ctx.me?.display_name || ctx.me?.email || null);
+    ckBusy = false; if (failed(error, 'Confirm')) return;
+    CK.acks.set(i.key, { check_key: i.key, fingerprint: i.fingerprint, acked_by_name: ctx.me?.display_name || ctx.me?.email || null, acked_at: new Date().toISOString() });
+    toast('Confirmed.'); drawHead();
+  }
+  async function fixCheck(i) {
+    if (ckBusy) return; ckBusy = true;
+    try {
+      if (i.fix.kind === 'settle') {
+        const { id, created_at, updated_at, ...row } = i.fix.row;
+        const { data, error } = await ctx.sb.from('eppd_settlements').upsert(row, { onConflict: 'employment_id' }).select().single();
+        if (failed(error, 'Update the final settlement')) return;
+        D.settlements.set(i.fix.employment_id, data || row);
+      } else if (i.fix.kind === 'leave_type') {
+        const { error } = await ctx.sb.from('eppd_leave_records').update({ leave_type: i.fix.to }).eq('id', i.fix.leave_id);
+        if (failed(error, 'Change the leave')) return;
+        const fresh = await loadPayMonth(ctx.sb, D.period);
+        for (const k of ['time', 'leave', 'buybacks', 'settlements', 'leaverAL', 'leaveYear', 'claims', 'loans']) if (k in fresh) D[k] = fresh[k];
+      }
+      const res = buildRun({ ...D, existing: lines });
+      lines = res.lines; notices = res.notices || []; dirty = true; edited = true; drawAll();
+      toast(`${i.name}: done. The month is recalculated; save the draft.`);
+      await refreshChecks();
+    } finally { ckBusy = false; }
+  }
+
   // ---------------------------------------------------------- actions
   function unconfirmedSettlements() { return lines.filter((l) => !l.excluded && l.inputs?.settlement?.confirmed === false); }
   async function confirmSettlement(l) {
@@ -259,7 +329,7 @@ async function renderRun(el, ctx, param) {
   }
   function recalc() {
     const res = buildRun({ ...D, existing: lines });
-    lines = res.lines; notices = res.notices || []; dirty = true; edited = true; drawAll();
+    lines = res.lines; notices = res.notices || []; dirty = true; edited = true; drawAll(); refreshChecks();
     toast(res.skipped.length ? `Recalculated. ${res.skipped.length} line(s) removed: ${res.skipped.map((s) => s.name).join(', ')}.` : 'Recalculated from the latest records.');
   }
   const dbLine = (l) => ({ employee_id: l.employee_id, assignment_id: l.assignment_id, company_id: l.company_id, emp_name: l.emp_name, emp_code: l.emp_code,
@@ -290,8 +360,8 @@ async function renderRun(el, ctx, param) {
   async function submitRun() {
     if (dirty) { toast('Save the draft first.', 'error'); return; }
     const a = runTotals(lines).all;
-    const unconf = unconfirmedSettlements();
-    if (!(await confirmDialog(`Submit ${monthLabel(D.period)} for approval`, `${unconf.length ? `${unconf.length} leaver(s)' final settlement not confirmed (automatic payout used): ${unconf.map((l) => l.emp_name).join(', ')}. Submit anyway? ` : ''}${a.lines} staff, gross RM${money(a.gross)}, net paid RM${money(a.net_paid)}. A Director approves it before it can be finalised. Saving again later clears the submission.`, 'Submit'))) return;
+    const unconf = unconfirmedSettlements(); const oc = openChecks();
+    if (!(await confirmDialog(`Submit ${monthLabel(D.period)} for approval`, `${oc.length ? `${oc.length} check(s) before finalising are still open (${[...new Set(oc.map((i) => i.name))].slice(0, 5).join(', ')}). ` : ''}${unconf.length ? `${unconf.length} leaver(s)' final settlement not confirmed (automatic payout used): ${unconf.map((l) => l.emp_name).join(', ')}. Submit anyway? ` : ''}${a.lines} staff, gross RM${money(a.gross)}, net paid RM${money(a.net_paid)}. A Director approves it before it can be finalised. Saving again later clears the submission.`, 'Submit'))) return;
     const { error } = await ctx.sb.rpc('cms_pay_run_submit', { p_run: run.id });
     if (failed(error, 'Submit')) return;
     toast(`${monthLabel(D.period)} submitted for approval.`); reload();
@@ -615,4 +685,5 @@ async function renderRun(el, ctx, param) {
   }
 
   drawAll();
+  if (!locked) refreshChecks();
 }

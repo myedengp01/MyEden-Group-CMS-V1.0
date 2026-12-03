@@ -98,6 +98,7 @@ export async function loadPhase6(sb, D) {
     if (leavers.length) {
       await safe('Leave balances', async () => {
         const L = await loadLeaveYear(sb, Number(year));
+        out.leaveYear = L;   // reused by the checks before finalising (v2026.12.03)
         const lp = new Map((await loadPeople(sb, L.ref)).map((x) => [x.id, x]));
         for (const x of leavers) {
           const em = x.employments.find((e) => e.resigned_date && periodOf(e.resigned_date) === p);
