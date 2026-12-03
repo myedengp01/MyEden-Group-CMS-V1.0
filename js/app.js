@@ -189,6 +189,7 @@
     if (can('admin.roles') && d.logins - d.logins_with_role > 0) t.push({ ic: 'lock', tone: 'teal', title: `${num(d.logins - d.logins_with_role)} logins have no CMS role yet`, sub: 'Review the suggested roles and accept or skip', href: '#/admin/roles' });
     if (can('admin.roles', 'E') && d.logins_unlinked > 0) t.push({ ic: 'users', tone: 'rose', title: `${num(d.logins_unlinked)} logins are not linked to a person`, sub: 'Link each login to its Employee Master record', href: '#/admin/roles?tab=logins' });
     const ob = state.onbSum;
+    if (ob && ob.hireReq) t.push({ ic: 'user-plus', tone: 'orange', title: `${num(ob.hireReq)} hire request${ob.hireReq === 1 ? '' : 's'} to approve`, sub: 'Sent by HR: approving creates the person, Employee ID and payroll record', href: '#/onboarding' });
     if (ob && ob.accepted && can('onboarding')) t.push({ ic: 'user-plus', tone: 'green', title: `${num(ob.accepted)} approved applicants to hire`, sub: 'Create the person and payroll record', href: '#/onboarding' });
     if (ob && ob.toPayroll && can('onboarding')) t.push({ ic: 'users', tone: 'orange', title: `${num(ob.toPayroll)} staff not yet in payroll`, sub: 'Active or onboarding without a payroll record', href: '#/onboarding' });
     if (ob && ob.idPending && can('people')) t.push({ ic: 'users', tone: 'rose', title: `${num(ob.idPending)} Employee IDs incomplete`, sub: 'Number reserved; gender or start date missing', href: '#/onboarding' });
@@ -2283,7 +2284,8 @@
       const stampSoon = o.offers.filter((x) => x.stamp_status === 'pending' && x.stamp_due && daysTo(x.stamp_due) <= 7).length;
       let idp = []; try { if (can('people')) idp = await API.rpc('cms_id_pending'); } catch (e) { /* optional */ }
       state.idPending = idp;
-      state.onbSum = { accepted: o.accepted.length, toPayroll: o.to_payroll.length, stampSoon, idPending: idp.length };
+      let hr = 0; try { if (can('onboarding.approve')) hr = ((await API.rpc('cms_hire_requests')).list || []).filter((x) => x.status === 'pending').length; } catch (e) { /* optional */ }
+      state.onbSum = { accepted: o.accepted.length, toPayroll: o.to_payroll.length, stampSoon, idPending: idp.length, hireReq: hr };
       drawBell();
     } catch (e) { /* reminders are a convenience */ }
   }
@@ -3343,7 +3345,15 @@
     el.innerHTML = `${pageHead(item, canRoute('applications') ? `<a class="btn sm ghost" href="#/applications">${icon('search-user')}Applications</a>` : '')}<div id="on-body">${loading()}</div>`;
     let o;
     try { [o] = await Promise.all([API.rpc('cms_onboarding'), loadOrg()]); state.onb = o; } catch (e) { $('#on-body', el).innerHTML = errorCard(e.message); wireRetry(el); return; }
-    const hireBtn = (attrs) => (o.can_hire ? `<button type="button" class="btn sm primary" ${attrs}>${icon('user-plus')}Hire…</button>` : '');
+    // v2026.12.03: HR without the payroll rights sends a hire request; whoever has "Approve hires" approves it
+    let HR = { list: [], can_approve: false, can_request: false }; try { HR = (await API.rpc('cms_hire_requests')) || HR; } catch (e) { /* older database */ }
+    const pendingFor = (k, v) => v && HR.list.find((r) => r.status === 'pending' && String(r[k] || '') === String(v));
+    const asks = !o.can_hire && HR.can_request;
+    const hireBtn = (attrs, key) => { const pr = key && pendingFor(key[0], key[1]);
+      if (pr) return `<span class="tag warn xs">Hire request waiting for approval</span><small class="sub">sent by ${esc(pr.requested_by_name || '')} ${dShort(pr.requested_at)}</small>`;
+      return o.can_hire ? `<button type="button" class="btn sm primary" ${attrs}>${icon('user-plus')}Hire…</button>`
+        : asks ? `<button type="button" class="btn sm primary" ${attrs} data-ask="1">${icon('user-plus')}Request hire…</button>` : ''; };
+    const HRQ = { pending: ['warn', 'Waiting for approval'], approved: ['ok', 'Approved · hired'], rejected: ['bad', 'Sent back'], cancelled: ['', 'Withdrawn'] };
     const stampCell = (x) => {
       if (!x.stamp_status) return '<span class="muted">—</span>';
       const d = daysTo(x.stamp_due); const late = x.stamp_status === 'pending' && d !== null && d < 0; const soon = x.stamp_status === 'pending' && d !== null && d >= 0 && d <= 7;
@@ -3356,12 +3366,21 @@
         <div class="pipe-step joint"><b>${num(o.offers.filter((x) => !['completed'].includes(x.status)).length)}</b><span>Offer letters open</span></div>
         <div class="pipe-step ${state.onbSum?.stampSoon ? 'bad' : ''}"><b>${num(o.offers.filter((x) => x.stamp_status === 'pending' && x.stamp_due && daysTo(x.stamp_due) <= 7).length)}</b><span>Stamp duty due ≤ 7 days</span></div>
       </div>
+      ${HR.list.length ? `<section class="card" id="on-hreq"><div class="card-head"><h3>Hire requests</h3><span class="muted small">Sent by HR for approval. Approving creates the person record, Employee ID and payroll record (Roles: <b>Approve hires</b>).</span></div>
+        <div class="table-wrap"><table class="data"><thead><tr><th>Name</th><th>Company</th><th>Job title</th><th>Start</th><th>Salary</th><th>Sent by</th><th>Status</th><th></th></tr></thead><tbody>
+        ${HR.list.map((r) => `<tr><td><b>${esc(r.name)}</b>${r.result?.employee_id ? `<small class="sub">${esc(r.result.employee_id)}</small>` : ''}</td><td>${esc(r.company_name || coShort(r.employer))}</td>
+          <td>${esc(r.job_title_name || '—')}${r.department_name ? `<small class="sub">${esc(r.department_name)}</small>` : ''}</td><td class="nowrap">${dShort(r.join_date)}</td>
+          <td class="nowrap">${r.payload?.salary != null ? `RM ${m2(r.payload.salary)}<small class="sub">${esc(r.payload.pay_basis || '')}</small>` : '—'}</td>
+          <td>${esc(r.requested_by_name || '')}<small class="sub">${dShort(r.requested_at)}</small></td>
+          <td><span class="tag ${HRQ[r.status][0]} xs">${HRQ[r.status][1]}</span>${r.decided_by_name && r.status !== 'pending' ? `<small class="sub">${esc(r.decided_by_name)} · ${dShort(r.decided_at)}</small>` : ''}${r.note ? `<small class="sub">${esc(r.note)}</small>` : ''}</td>
+          <td class="nowrap">${r.status === 'pending' && HR.can_approve ? `<button type="button" class="btn sm primary" data-hreq="${esc(r.id)}">Review…</button> ` : ''}${r.status === 'pending' ? `<button type="button" class="btn sm ghost" data-hcancel="${esc(r.id)}">Withdraw</button>` : ''}</td></tr>`).join('')}
+        </tbody></table></div></section>` : ''}
       <section class="card"><div class="card-head"><h3>Approved applicants</h3><span class="muted small">Decision Approved (Office Use) and not hired yet. Hire creates the person record, Employee ID and payroll record together, and assigns the handbook.</span></div>
         ${o.accepted.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Applicant</th><th>Company</th><th>Job title</th><th>Start</th><th>Office Use / check</th><th></th></tr></thead><tbody>
           ${o.accepted.map((x) => `<tr><td><b>${esc(x.name)}</b></td><td>${esc(coShort(x.company))}</td><td>${esc(x.title || '—')}${x.department ? `<small class="sub">${esc(x.department)}</small>` : ''}</td>
             <td class="nowrap">${x.start ? dShort(x.start) : '—'}</td>
             <td>${(x.matches || []).length ? `<span class="tag warn xs">Already an employee?</span>${x.matches.map((m) => `<small class="sub">${esc(m.employee_id || 'no Employee ID')} · ${esc(m.name)} · ${esc(m.status)} (same ${esc(m.by)})</small>`).join('')}` : x.handoff === 'pending_import' || x.ready ? '<span class="tag ok xs">Ready to hire</span>' : '<span class="tag warn xs">Office Use incomplete</span><small class="sub">add start date and salary in MEG-EAF V2</small>'}${x.decision ? `<small class="sub">decision: ${esc(x.decision)}</small>` : ''}</td>
-            <td class="nowrap">${(x.matches || []).length ? (o.can_hire ? x.matches.map((m) => `<button type="button" class="btn sm" data-link-a="${esc(x.application_id)}" data-link-p="${esc(m.person_id)}" data-name="${esc(x.name)}" data-eid="${esc(m.employee_id || '')}">${icon('users')}Link to ${esc(m.employee_id || 'this person')}</button>`).join(' ') : '') : x.handoff === 'pending_import' ? hireBtn(`data-hire-h="${esc(x.handoff_id)}"`) : x.ready ? hireBtn(`data-hire-a="${esc(x.application_id)}"`) : `<a class="btn sm" href="${esc(asset(`apply/?view=${encodeURIComponent(x.application_id)}`))}" target="_blank" rel="noopener">${icon('eye')}Full application</a>`}</td></tr>`).join('')}
+            <td class="nowrap">${(x.matches || []).length ? (o.can_hire ? x.matches.map((m) => `<button type="button" class="btn sm" data-link-a="${esc(x.application_id)}" data-link-p="${esc(m.person_id)}" data-name="${esc(x.name)}" data-eid="${esc(m.employee_id || '')}">${icon('users')}Link to ${esc(m.employee_id || 'this person')}</button>`).join(' ') : '') : x.handoff === 'pending_import' ? hireBtn(`data-hire-h="${esc(x.handoff_id)}"`, ['handoff_id', x.handoff_id]) : x.ready ? hireBtn(`data-hire-a="${esc(x.application_id)}"`, ['application_id', x.application_id]) : `<a class="btn sm" href="${esc(asset(`apply/?view=${encodeURIComponent(x.application_id)}`))}" target="_blank" rel="noopener">${icon('eye')}Full application</a>`}</td></tr>`).join('')}
           </tbody></table></div>` : '<div class="empty small"><p>No accepted applicants waiting</p><span>When an applicant’s decision is Approved in Applications they appear here.</span></div>'}
       </section>
       ${(state.idPending || []).length ? `<section class="card"><div class="card-head"><h3>Employee ID incomplete</h3><span class="muted small">A group number is reserved for each person (first come, first served); the ID is completed automatically once gender and start date are entered.</span></div>
@@ -3371,7 +3390,7 @@
       <section class="card"><div class="card-head"><h3>Not yet in payroll</h3><span class="muted small">People who are active or onboarding in the CMS but have no payroll record.</span></div>
         ${o.to_payroll.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Employee ID</th><th>Name</th><th>Company</th><th>Job title</th><th>Start</th><th>Status</th><th></th></tr></thead><tbody>
           ${o.to_payroll.map((x) => `<tr><td><code>${esc(x.employee_id || '—')}</code></td><td><b>${esc(x.name)}</b></td><td>${esc(coShort(x.company))}</td><td>${esc(x.title || '—')}</td>
-            <td class="nowrap">${dShort(x.start)}</td><td><span class="st st-${esc(x.status)}">${esc(x.status)}</span></td><td class="nowrap">${hireBtn(`data-hire-p="${esc(x.person_id)}"`).replace('Hire…', 'Add to payroll…')}${o.can_hire && x.status === 'onboarding' ? ` <button type="button" class="btn sm ghost" data-nojoin="${esc(x.person_id)}" data-name="${esc(x.name)}">Did not join…</button>` : ''}</td></tr>`).join('')}
+            <td class="nowrap">${dShort(x.start)}</td><td><span class="st st-${esc(x.status)}">${esc(x.status)}</span></td><td class="nowrap">${hireBtn(`data-hire-p="${esc(x.person_id)}"`, ['person_id', x.person_id]).replace('Hire…', 'Add to payroll…')}${o.can_hire && x.status === 'onboarding' ? ` <button type="button" class="btn sm ghost" data-nojoin="${esc(x.person_id)}" data-name="${esc(x.name)}">Did not join…</button>` : ''}</td></tr>`).join('')}
           </tbody></table></div>` : '<div class="empty small"><p>Everyone is in payroll</p><span>Nothing to add.</span></div>'}
       </section>
       <section class="card"><div class="card-head"><h3>Offer letters (LOEC)</h3><span class="muted small">Draft → Issued → Signed copy uploaded → Verified → Stamp → Completed. Prepared, approved and issued in the CMS (Applications › Prepare offer letter); signed copy, verification and stamp duty in MEG-EAF V2.</span></div>
@@ -3385,8 +3404,29 @@
       </section>`;
     loecModeBox($('#on-loecmode', el));
     const reload = () => { state.onb = null; loadRecruitSummary(); onboardingPage(item, el); };
-    $$('[data-hire-h]', el).forEach((b) => b.addEventListener('click', async () => { if (await hireWindow({ handoff: b.dataset.hireH })) reload(); }));
-    $$('[data-hire-p]', el).forEach((b) => b.addEventListener('click', async () => { if (await hireWindow({ person: b.dataset.hireP })) reload(); }));
+    $$('[data-hire-h]', el).forEach((b) => b.addEventListener('click', async () => { if (await hireWindow({ handoff: b.dataset.hireH, ask: !!b.dataset.ask })) reload(); }));
+    $$('[data-hire-p]', el).forEach((b) => b.addEventListener('click', async () => { if (await hireWindow({ person: b.dataset.hireP, ask: !!b.dataset.ask })) reload(); }));
+    $$('[data-hcancel]', el).forEach((b) => b.addEventListener('click', async () => {
+      if (!(await confirmBox('Withdraw the hire request?', 'Nothing has been created yet; the applicant goes back to the list.', 'Withdraw', true))) return;
+      try { await API.rpc('cms_hire_cancel', { p_id: b.dataset.hcancel }); toast('Withdrawn'); reload(); } catch (x) { toast(x.message, 'err'); }
+    }));
+    $$('[data-hreq]', el).forEach((b) => b.addEventListener('click', async () => {
+      const r = HR.list.find((x) => x.id === b.dataset.hreq); const p = r.payload || {}; let res = null;
+      const row = (k, v) => (v || v === 0 ? `<tr><th>${esc(k)}</th><td>${v}</td></tr>` : '');
+      const ok = await modal({ title: `Hire request · ${r.name}`, ok: 'Save decision', wide: true,
+        body: `<p class="small muted">Sent by ${esc(r.requested_by_name || '')} on ${dShort(r.requested_at)}. Approving creates the person record, Employee ID and payroll record now${r.loec ? ', and applies the offer letter terms HR ticked' : ''}.</p>
+          <div class="table-wrap"><table class="data compact kv"><tbody>
+            ${row('Name', esc(r.name))}${row('Gender', esc({ F: 'Female', M: 'Male' }[p.gender] || p.gender || ''))}${row('Employer on the contract', esc(coShort(p.employer)))}${row('Paying company', esc(r.company_name || ''))}
+            ${row('Start date', dShort(p.join_date))}${row('Centre / department', esc(r.department_name || ''))}${row('Job title', esc(r.job_title_name || ''))}
+            ${row('Employment status', esc(p.confirmation_status || ''))}${row('Job status', esc(p.job_status || ''))}${row('Working hours', p.work_from ? `${esc(p.work_from)} – ${esc(p.work_to || '')}` : '')}
+            ${row('Starting salary', p.salary != null ? `RM ${m2(p.salary)} (${esc(p.pay_basis || '')})` : '')}${row('Email', esc(p.email || ''))}${row('Phone', esc(p.phone || ''))}${row('Note', esc(p.note || ''))}
+          </tbody></table></div>
+          <div class="grid-2 tight"><label class="fld"><span>Decision</span><select name="d"><option value="1">Approve: hire now</option><option value="0">Send back to HR</option></select></label>
+          <label class="fld"><span>Note (required when sending back)</span><input name="n" maxlength="300"></label></div>`,
+        onOk: async (fm) => { const yes = fm.d.value === '1'; if (!yes && fm.n.value.trim().length < 3) throw new Error('Give the reason for sending it back.');
+          res = await API.rpc('cms_hire_decide', { p_id: r.id, p_approve: yes, p_note: fm.n.value }); } });
+      if (ok) { toast(res ? `${r.name} hired · Employee ID ${res.employee_id}` : 'Sent back to HR'); state.people = null; reload(); }
+    }));
     $$('[data-nojoin]', el).forEach((b) => b.addEventListener('click', async () => {
       const ok = await modal({ title: `Did not join · ${b.dataset.name}`, ok: 'Mark as did not join', danger: true,
         body: `<p>The person is moved to Former Staff with the reason <b>Did not join</b> and the handbook assignment is withdrawn. Their Employee ID number is kept and never given to anyone else, so the gap in the sequence is explained.</p>
@@ -3394,7 +3434,7 @@
         onOk: async (form) => { if (!form.note.value.trim()) throw new Error('Give a short note.'); await API.rpc('cms_not_joined', { p_person: b.dataset.nojoin, p_note: form.note.value.trim() }); } });
       if (ok) { toast(`${b.dataset.name}: marked did not join`); reload(); }
     }));
-    $$('[data-hire-a]', el).forEach((b) => b.addEventListener('click', async () => { if (await hireWindow({ application: b.dataset.hireA })) reload(); }));
+    $$('[data-hire-a]', el).forEach((b) => b.addEventListener('click', async () => { if (await hireWindow({ application: b.dataset.hireA, ask: !!b.dataset.ask })) reload(); }));
     $$('[data-link-a]', el).forEach((b) => b.addEventListener('click', async () => {
       const ok = await modal({ title: `Link application · ${b.dataset.name}`, ok: 'Link',
         body: `<p>This approved application matches an existing employee${b.dataset.eid ? ` (<b>${esc(b.dataset.eid)}</b>)` : ''}. Linking records the application on that person and marks it completed in MEG-EAF V2. No new person, Employee ID or payroll record is created.</p>
@@ -3404,7 +3444,7 @@
     }));
   }
 
-  async function hireWindow({ handoff = null, person = null, application = null }) {
+  async function hireWindow({ handoff = null, person = null, application = null, ask = false }) {
     let P;
     try { P = application ? await API.rpc('cms_hire_prefill_app', { p_application: application }) : await API.rpc('cms_hire_prefill', { p_handoff: handoff, p_person: person }); }
     catch (e) { toast(e.message, 'err'); return false; }
@@ -3431,8 +3471,9 @@
     const title0 = P.titles.find((t) => (t.name || '').toLowerCase() === (P.title || '').toLowerCase());
     const idNote = P.employee_id ? `Keeps Employee ID <b>${esc(P.employee_id)}</b>.` : `Gets the next group number, <b>${esc(String(P.next_serial).padStart(4, '0'))}</b>; the Employee ID is built from the employer, start month and gender (e.g. ${esc((P.employer || 'MEG')[0])}${esc((P.join_date || '').slice(5, 7) + (P.join_date || '').slice(2, 4))}${esc(P.gender || 'F')}${esc(String(P.next_serial).padStart(4, '0'))}).`;
     return modal({
-      title: `${P.person_id ? 'Add to payroll' : 'Hire'} · ${P.name}`, wide: true, ok: P.person_id ? 'Add to payroll' : 'Hire', cancel: 'Cancel',
-      body: `<p class="muted small">Filled in from the application's Office Use. Check every field: the person record and the payroll record are created together. ${idNote}</p>
+      title: `${ask ? 'Request hire' : P.person_id ? 'Add to payroll' : 'Hire'} · ${P.name}`, wide: true, ok: ask ? 'Send for approval' : P.person_id ? 'Add to payroll' : 'Hire', cancel: 'Cancel',
+      body: `${ask ? `<p class="warn-box small">${icon('shield')}<span>This is sent to Admin for approval (Roles: <b>Approve hires</b>). Nothing is created until it is approved; then the person record, Employee ID and payroll record are created from these details.</span></p>` : ''}
+        <p class="muted small">Filled in from the application's Office Use. Check every field: the person record and the payroll record are created together. ${idNote}</p>
         <div class="fld-2">
           <label class="fld"><span>Name</span><input name="name" required value="${esc(P.name || '')}"></label>
           <label class="fld"><span>Gender <small class="muted">— used in the Employee ID</small></span><select name="gender" required>${opt([['F', 'Female'], ['M', 'Male']], P.gender, 'Confirm…')}</select></label>
@@ -3458,20 +3499,28 @@
         if (!form.gender.value) throw new Error('Confirm the gender: the Employee ID is built from it.');
         if (!form.join.value) throw new Error('Enter the start date.');
         if (!(mval(form.salary.value) >= 0) || form.salary.value === '') throw new Error('Enter the starting salary.');
-        const r = await API.rpc('cms_hire', { p: {
+        const payload = {
           application_id: P.application_id || null, handoff_id: P.handoff_id, person_id: P.person_id, name: form.name.value, gender: form.gender.value, employer: form.employer.value,
           company_id: Number(form.company.value), join_date: form.join.value, department_id: form.dept.value || null,
           job_title_id: form.title.value || null, job_title_name: form.title.value ? null : (P.title || null),
           confirmation_status: form.conf.value, job_status: form.job.value || null, work_from: form.from.value || null, work_to: form.to.value || null,
           salary: mval(form.salary.value), pay_basis: form.basis.value, email: form.email.value || null, phone: form.phone.value || null,
-          dob: form.dob.value || null, nric: form.nric.value || null, note: form.note.value || null } });
-        if (LT && r.person_id) {
-          const ap = { employment_type: LT.v2EmploymentType || null, allowances: [] };
+          dob: form.dob.value || null, nric: form.nric.value || null, note: form.note.value || null };
+        let ap = null;
+        if (LT) {
+          ap = { employment_type: LT.v2EmploymentType || null, allowances: [] };
           if (form.lt_days?.checked) { ap.work_days = ltDays; ap.weekly_hours = LT.cmsWeeklyHours || null; }
           if (form.lt_pt?.checked) ap.part_time = true;
           if (form.lt_prob?.checked) ap.probation_months = LT.v2ProbationMonths;
           if (form.lt_rep?.checked) { ap.reporting_name = LT.reportingName; ap.reporting_title = LT.reportingTitle || null; }
           for (const k of ['v2FixedAllowance', 'v2OtherAllowance']) { const sel = form[`lt_${k}`]; if (sel?.value) ap.allowances.push({ payment_type_id: Number(sel.value), amount: parseFloat(LT[k]), note: `From offer letter ${LT._doc}` }); }
+        }
+        if (ask) {
+          await API.rpc('cms_hire_request', { p: payload, p_loec: ap });
+          toast(`${form.name.value.toUpperCase()}: hire request sent for approval`); return;
+        }
+        const r = await API.rpc('cms_hire', { p: payload });
+        if (ap && r.person_id) {
           try { await API.rpc('cms_hire_loec_apply', { p_person: r.person_id, p: ap }); } catch (x) { toast(`Hired, but the offer letter terms were not applied: ${x.message}`, 'err'); }
         }
         toast(`${form.name.value.toUpperCase()} hired · Employee ID ${r.employee_id}`);
