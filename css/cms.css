@@ -1547,3 +1547,8 @@ ul.tight { margin: 4px 0 0 18px; padding: 0; } ul.tight li { margin: 2px 0; }
 
 /* PRI-029 change login email */
 table.kv th { text-align: left; width: 140px; color: var(--mute); font-weight: 600; }
+/* v2026.12.03: Full Attendance T&C */
+.rw-tc p { margin: 0 0 .45rem; }
+.rw-tc-box { margin: .6rem 0; }
+.rw-tc-box summary { cursor: pointer; font-weight: 600; font-size: .9rem; }
+.rw-tc-box .rw-tc { max-height: 16rem; overflow: auto; padding: .5rem .2rem 0; }

@@ -6872,6 +6872,10 @@
   const rwTag = (map, s) => { const [t, l] = map[s] || ['', s]; return `<span class="tag ${t} xs">${esc(l)}</span>`; };
   const rwRange = (a, n) => { const s = new Date(a); const e = new Date(s.getFullYear(), s.getMonth() + n - 1, 1); return `${rwMonth(s)} – ${rwMonth(e)}`; };
   const rwMonthsCells = (list) => `<div class="rw-months">${(list || []).map((m) => `<span class="rw-m ${m.reasons.length ? 'bad' : 'ok'}" title="${esc(m.reasons.join('; ') || 'Clean')}">${esc(rwMonth(m.month))}<b>${m.reasons.length ? '✗' : '✓'}</b></span>`).join('')}</div>`;
+  // v2026.12.03: Full Attendance T&C and block helpers
+  const rwTc = (tc) => `<div class="rw-tc small">${String(tc?.text || '').split(/\n+/).filter(Boolean).map((l) => `<p>${esc(l)}</p>`).join('')}</div>`;
+  const rwTcLink = (tc) => (tc?.text ? `<a href="#" data-tc>Terms &amp; Conditions${tc.version ? ` (v${tc.version})` : ''}</a>` : '');
+  const rwOpenTc = (tc) => modal({ title: `Full Attendance reward · Terms & Conditions${tc?.version ? ` (v${tc.version})` : ''}`, body: rwTc(tc), ok: null, cancel: 'Close', wide: true });
   const rwPays = (r) => (r.payments || []).length ? `<div class="rw-pays">${r.payments.map((p) => `<span>End of month ${p.milestone} (${dShort(p.due_on)}) · RM ${m2(p.amount)} ${rwTag(RW_PAY, p.status)}${p.pay_month ? ` <small>${rwMonth(p.pay_month)} payroll</small>` : ''}${p.note ? ` <small>${esc(p.note)}</small>` : ''}</span>`).join('')}</div>` : '';
 
   async function meRewardsPage(item, el) {
@@ -6882,12 +6886,15 @@
     const draw = () => {
       const A = D.att; const R = D.ref; const ms = (R.milestones || []);
       $('#mr-body', el).innerHTML = `
-        <section class="card"><div class="card-head"><h3>Full Attendance reward</h3>${A.eligible.ok ? '<button type="button" class="btn sm primary" data-apply>Apply…</button>' : ''}</div>
+        <section class="card"><div class="card-head"><h3>Full Attendance reward</h3>${A.eligible.ok && (A.options || []).length ? '<button type="button" class="btn sm primary" data-apply>Apply…</button>' : ''}</div>
           <p class="small muted">${A.months} months in a row with no leave at all, no late arrival or early leave, and every monthly meeting and training attended. Apply after the months have ended; HR checks it and Admin or a Director approves. After a block, the next one starts fresh.${A.amount ? ` Reward: RM ${m2(A.amount)}.` : ''}</p>
-          ${A.eligible.ok ? '' : `<div class="warn-box">${icon('clock')}<div>Not in the scheme yet: ${esc(A.eligible.reasons.join('; '))}.</div></div>`}
-          <h4 class="sec-h">The last 12 months (from your leave records)</h4>${rwMonthsCells(A.grid)}
-          <p class="small">${A.suggest ? `You can apply for <b>${rwRange(A.suggest, A.months)}</b>.` : `No ${A.months} clean months in a row since ${rwMonth(A.next_from)} yet.`}</p>
-          ${A.claims.length ? `<div class="table-wrap"><table class="data compact"><thead><tr><th>Months</th><th>Your 3 words</th><th>Status</th><th></th></tr></thead><tbody>${A.claims.map((c) => `<tr><td class="nowrap">${rwRange(c.start_month, c.months)}</td><td>${esc(c.words || '')}</td>
+          <p class="small">${A.amount_per_month ? `<b>RM ${m2(A.amount_per_month)} a month</b> (RM ${m2(A.block_amount)} for ${A.months} months). ` : ''}Apply by the end of the month after the last month${A.apply_within > 1 ? ` (+${A.apply_within - 1})` : ''}; a block not applied for in time is forfeited. ${rwTcLink(A.tc)}</p>
+          ${A.eligible.ok ? '' : `<div class="warn-box">${icon('clock')}<div>Not in the scheme now: ${esc(A.eligible.reasons.join('; '))}.</div></div>`}
+          <h4 class="sec-h">The last 12 months (leave, probation and letters)</h4>${rwMonthsCells(A.grid)}
+          <p class="small rw-open">${A.eligible.ok ? ((A.options || []).length ? `You can apply for <b>${rwRange(A.options[0].start, A.months)}</b> by <b>${dShort(A.options[0].deadline)}</b>${A.block_amount ? ` · RM ${m2(A.block_amount)}` : ''}.`
+            : `Nothing to apply for now: the latest ${A.months} months are not all clean, or already applied for.`) : ''}</p>
+          ${(A.forfeited || []).length ? `<p class="small muted">Forfeited (not applied for by the deadline): ${A.forfeited.map((x) => `${rwRange(x.start, A.months)} (by ${dShort(x.deadline)})`).join(', ')}. If this was not your fault, ask HR.</p>` : ''}
+          ${A.claims.length ? `<div class="table-wrap"><table class="data compact"><thead><tr><th>Months</th><th>Your 3 words</th><th>Status</th><th></th></tr></thead><tbody>${A.claims.map((c) => `<tr><td class="nowrap">${rwRange(c.start_month, c.months)}${c.late ? ' <span class="tag warn xs">late · by HR</span>' : ''}</td><td>${esc(c.words || '')}</td>
             <td>${rwTag(RW_ATT, c.status)}${c.status === 'approved' ? `<small class="sub">RM ${m2(c.amount)} · ${rwMonth(c.pay_month)} payroll</small>` : ''}${c.check_note || c.decide_note ? `<small class="sub">${esc(c.decide_note || c.check_note)}</small>` : ''}</td>
             <td>${c.status === 'submitted' ? `<button type="button" class="btn sm ghost" data-wd="${esc(c.id)}">Withdraw</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}</section>
         <section class="card"><div class="card-head"><h3>Referral incentive</h3><button type="button" class="btn sm primary" data-refer>Refer someone…</button></div>
@@ -6898,15 +6905,21 @@
           ${W.rounds.length ? W.rounds.map((r) => `<div class="me-item"><div><b>${esc(r.award)} · ${esc(r.label)}</b><small class="sub">${dShort(r.from)} – ${dShort(r.to)} · nominate by ${dShort(r.until)}${(r.mine || []).length ? ` · you nominated ${esc(r.mine.map((m) => m.name).join(', '))}` : ''}</small>
               <ul class="small">${(r.criteria || []).map((c) => `<li>${esc(c)}</li>`).join('')}</ul></div><button type="button" class="btn sm primary" data-nom="${esc(r.id)}">Nominate…</button></div>`).join('') : '<p class="small muted">No award open for nominations now.</p>'}
           ${W.awards.length ? `<h4 class="sec-h">${icon('sparkle')} My awards</h4>${W.awards.map((x) => `<div class="me-item"><div><b>${esc(x.award)}</b> · ${esc(x.label)}<small class="sub">${esc((x.prizes || []).join(', '))}${x.amount ? ` · RM ${m2(x.amount)}${x.pay_month ? ` in the ${rwMonth(x.pay_month)} payroll` : ''}` : ''}</small></div></div>`).join('')}` : ''}</section>` : ''}`;
+      $$('[data-tc]', el).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); rwOpenTc(A.tc); }));
       $('[data-apply]', el)?.addEventListener('click', async () => {
-        const opts = []; const now = new Date(D.today); const nf = new Date(A.next_from);
-        for (let d = new Date(nf.getFullYear(), nf.getMonth(), 1); new Date(d.getFullYear(), d.getMonth() + A.months, 1) <= new Date(now.getFullYear(), now.getMonth(), 1); d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
-          opts.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`); }
-        const ok = await modal({ title: 'Apply for the Full Attendance reward', ok: 'Send to HR',
-          body: `<label class="fld"><span>Months</span><select name="s">${opts.reverse().map((o) => `<option value="${o}" ${o === A.suggest ? 'selected' : ''}>${rwRange(o, A.months)}</option>`).join('') || '<option value="">No months to choose yet</option>'}</select></label>
+        const opts = A.options || [];
+        const monthsOf = (st) => { const s0 = new Date(st); return Array.from({ length: A.months }, (_, i) => { const d = new Date(s0.getFullYear(), s0.getMonth() + i, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`; }); };
+        const cells = (st) => rwMonthsCells(monthsOf(st).map((m) => (A.grid || []).find((g) => String(g.month).slice(0, 10) === m) || { month: m, reasons: [] }));
+        const ok = await modal({ title: 'Apply for the Full Attendance reward', ok: 'Send to HR', wide: true,
+          body: `<label class="fld"><span>Months</span><select name="s">${opts.map((o) => `<option value="${o.start}">${rwRange(o.start, A.months)} · apply by ${dShort(o.deadline)}</option>`).join('')}</select></label>
+            <div id="rw-ap-m">${opts.length ? cells(opts[0].start) : ''}</div>
             <label class="fld"><span>3 words for these ${A.months} months</span><input name="w" maxlength="120" placeholder="e.g. Happy, busy, proud"></label>
-            <p class="small muted">By sending it you confirm you had no late arrival or early leave and attended every monthly meeting and training in these months. HR checks it.</p>`,
-          onOk: (f) => { if (!f.s.value) throw new Error('No months to choose yet.'); return API.rpc('cms_rw_att_apply', { p_start: f.s.value, p_words: f.w.value }); } });
+            <div class="warn-box">${icon('shield')}<div><b>The reward is paid only when every eligibility detail is confirmed</b>: clock in / out records, meetings and training, no notice period (resignation letter) and no reminder, warning or show-cause letter or other disciplinary matter in these months or before payment. If any is not met you are not entitled to it.</div></div>
+            <details class="rw-tc-box"><summary>Read the Terms &amp; Conditions${A.tc?.version ? ` (v${A.tc.version})` : ''}</summary>${rwTc(A.tc)}</details>
+            <label class="chk" style="align-items:flex-start"><input type="checkbox" name="acc"> <span>I have read and accept the Terms &amp; Conditions. I understand the reward is paid only after HR confirms every eligibility detail, and that I am not entitled to it if any condition is not met.</span></label>`,
+          onOpen: (box) => { const sel = box.querySelector('[name=s]'); sel?.addEventListener('change', () => { box.querySelector('#rw-ap-m').innerHTML = cells(sel.value); }); },
+          onOk: (f) => { if (!f.s.value) throw new Error('No months to choose yet.'); if (!f.acc.checked) throw new Error('Tick the box to accept the Terms & Conditions.');
+            return API.rpc('cms_rw_att_apply', { p_start: f.s.value, p_words: f.w.value, p_accept: true }); } });
         if (ok) { toast('Sent to HR'); reload(); }
       });
       $$('[data-wd]', el).forEach((b) => b.addEventListener('click', async () => { try { await API.rpc('cms_rw_att_withdraw', { p_id: b.dataset.wd }); toast('Withdrawn'); reload(); } catch (e) { toast(e.message, 'err'); } }));
@@ -6947,9 +6960,12 @@
     const att = () => {
       const list = I.att.filter((c) => f.as === 'all' || (f.as === 'open' ? ['submitted', 'checked'].includes(c.status) : c.status === f.as));
       return `<section class="card"><div class="toolbar"><select id="rwa-s">${[['open', 'To check / approve'], ['approved', 'Approved'], ['declined', 'Not approved'], ['all', 'All']].map(([k, l]) => `<option value="${k}" ${f.as === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
-          <span class="muted small">Staff apply in self-service (My Rewards). Months are checked against the payroll leave records; HR confirms late / early leave and meetings; Admin or a Director approves the amount${I.settings.att.amount ? ` (default RM ${m2(I.settings.att.amount)})` : ' (no default amount set)'}.</span></div>
+          <span class="muted small">Staff apply in self-service (My Rewards). Months are checked against the payroll leave records; HR confirms late / early leave and meetings; Admin or a Director approves${I.settings.att.amount_per_month ? ` (RM ${m2(I.settings.att.amount_per_month)} a month, RM ${m2(I.settings.att.amount_per_month * I.settings.att.months)} a block)` : ' (no amount set)'}.</span>
+          ${I.can_edit ? '<button type="button" class="btn sm" data-alate>Late application…</button>' : ''}</div>
         <div class="table-wrap fill"><table class="data"><thead><tr><th>Person</th><th>Months (now)</th><th>3 words</th><th>Status</th><th></th></tr></thead><tbody>
-        ${list.map((c) => `<tr><td><b>${esc(c.name)}</b><small class="sub">${esc(c.employee_id || '')} · applied ${dShort(c.created_at)}</small></td><td>${rwMonthsCells(c.now)}</td><td>${esc(c.words || '')}</td>
+        ${list.map((c) => `<tr><td><b>${esc(c.name)}</b><small class="sub">${esc(c.employee_id || '')} · applied ${dShort(c.created_at)}${c.tc_version ? ` · T&amp;C v${c.tc_version} accepted` : ''}</small>
+          ${c.late ? `<small class="sub"><span class="tag warn xs">Late</span> by ${esc(c.applied_by_name || 'HR')}: ${esc(c.late_reason || '')}</small>` : ''}
+          ${c.eligible_now && !c.eligible_now.ok && ['submitted', 'checked'].includes(c.status) ? `<small class="sub" style="color:var(--bad, #b91c1c)">Not eligible now: ${esc(c.eligible_now.reasons.join('; '))}</small>` : ''}</td><td>${rwMonthsCells(c.now)}</td><td>${esc(c.words || '')}</td>
           <td>${rwTag(RW_ATT, c.status)}${c.checked_by_name ? `<small class="sub">HR: ${esc(c.checked_by_name)}</small>` : ''}${c.status === 'approved' ? `<small class="sub">RM ${m2(c.amount)} · ${rwMonth(c.pay_month)} payroll${c.allowance_id ? '' : ' · <b>add by hand: no payroll record</b>'}</small>` : ''}${c.check_note || c.decide_note ? `<small class="sub">${esc(c.decide_note || c.check_note)}</small>` : ''}</td>
           <td class="nowrap">${c.status === 'submitted' && I.can_edit ? `<button type="button" class="btn sm primary" data-ack="${esc(c.id)}">HR check…</button>` : ''}${c.status === 'checked' && I.can_boss ? `<button type="button" class="btn sm primary" data-adec="${esc(c.id)}">Decide…</button>` : ''}</td></tr>`).join('')
           || '<tr><td colspan="5"><div class="empty small"><p>None</p></div></td></tr>'}</tbody></table></div></section>`;
@@ -6969,10 +6985,12 @@
     };
     const settings = () => { const S = I.settings; const dis = I.can_boss ? '' : 'disabled';
       return `<section class="card"><div class="card-head"><h3>Full Attendance &amp; Referral</h3></div><form id="rw-inc-set">
-        <div class="grid-2 tight"><label class="fld"><span>Full Attendance amount (RM, blank = set when approving)</span><input name="aa" type="number" step="0.01" min="1" value="${S.att.amount ?? ''}" ${dis}></label>
+        <div class="grid-2 tight"><label class="fld"><span>Full Attendance amount per month (RM, blank = set when approving)</span><input name="aa" type="number" step="0.01" min="1" value="${S.att.amount_per_month ?? ''}" ${dis}></label>
           <label class="fld"><span>Months in a block</span><input name="am" type="number" min="1" max="12" value="${S.att.months}" ${dis}></label>
-          <label class="chk"><input type="checkbox" name="ap" ${S.att.allow_probation ? 'checked' : ''} ${dis}> Staff on probation may take part</label>
-          <label class="chk"><input type="checkbox" name="pt" ${S.att.allow_part_time ? 'checked' : ''} ${dis}> Part-time staff may take part</label></div>
+          <label class="fld"><span>Apply within (months after the block ends)</span><input name="aw" type="number" min="1" max="12" value="${S.att.apply_within ?? 1}" ${dis}></label>
+          <label class="chk"><input type="checkbox" name="ap" ${S.att.allow_probation ? 'checked' : ''} ${dis}> Count months worked on probation (staff on probation may take part)</label>
+          <label class="chk"><input type="checkbox" name="pt" ${S.att.allow_part_time ? 'checked' : ''} ${dis}> Part-time staff may take part</label>
+          <label class="fld fld-2"><span>Terms &amp; Conditions (shown to staff; accepted with every application${S.att.tc?.version ? ` · now v${S.att.tc.version}` : ''}; a change makes a new version)</span><textarea name="tc" rows="10" ${dis}>${esc(S.att.tc?.text || '')}</textarea></label></div>
         <h4 class="sec-h">Referral milestones (end of the new hire's month n)</h4><p class="small muted">${esc(S.ref.hint || '')}. Blank amount = set when approving.</p>
         <div class="grid-2 tight">${[0, 1, 2, 3].map((i) => { const m = S.ref.milestones[i] || {}; return `<label class="fld"><span>Milestone ${i + 1}: month</span><input name="rm${i}" type="number" min="1" max="60" value="${m.month ?? ''}" ${dis}></label>
           <label class="fld"><span>Amount (RM)</span><input name="ra${i}" type="number" step="0.01" min="1" value="${m.amount ?? ''}" ${dis}></label>`; }).join('')}
@@ -6992,11 +7010,35 @@
             return API.rpc('cms_rw_att_check', { p_id: c.id, p_ok: pass, p_checks: checks, p_note: fm.n.value }); } });
         if (ok) { toast('Saved'); re(); }
       }));
+      $('[data-alate]', box)?.addEventListener('click', async () => {
+        let pp = []; try { pp = (await loadPeople()).filter((x) => !x.last_day || daysTo(x.last_day) >= 0); } catch (e) { /* none */ }
+        const tc = I.settings.att.tc || {}; let opts = [];
+        const ok = await modal({ title: 'Late Full Attendance application', ok: 'Send for checking', wide: true,
+          body: `<p class="small muted">For a block whose deadline has passed (e.g. the staff could not apply in time). Every month must still be clean and finished. It goes through the HR check and approval as usual, marked late with your reason.</p>
+            <div class="grid-2 tight"><label class="fld"><span>Staff</span><select name="p" required><option value="">Choose…</option>${pp.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}${x.employee_id ? ` · ${esc(x.employee_id)}` : ''}</option>`).join('')}</select></label>
+            <label class="fld"><span>Months</span><select name="s"><option value="">Choose the staff first</option></select></label>
+            <div class="fld-2" id="rw-late-info"></div>
+            <label class="fld fld-2"><span>Their 3 words (optional)</span><input name="w" maxlength="120"></label>
+            <label class="fld fld-2"><span>Reason for the late application (required)</span><textarea name="r" rows="2"></textarea></label>
+            <label class="chk fld-2" style="align-items:flex-start"><input type="checkbox" name="acc"> <span>The staff member has read and accepts the Terms &amp; Conditions${tc.version ? ` (v${tc.version})` : ''}, and understands the reward is paid only when every eligibility detail is confirmed.</span></label></div>`,
+          onOpen: (w) => { const ps = w.querySelector('[name=p]'); const ss = w.querySelector('[name=s]'); const info = w.querySelector('#rw-late-info');
+            ps.addEventListener('change', async () => {
+              ss.innerHTML = '<option value="">Loading…</option>'; info.innerHTML = '';
+              if (!ps.value) { ss.innerHTML = '<option value="">Choose the staff first</option>'; return; }
+              try { const r = await API.rpc('cms_rw_att_late_options', { p_person: ps.value }); opts = r.options || [];
+                if (!r.eligible.ok) info.innerHTML = `<p class="form-err">Not in the scheme: ${esc(r.eligible.reasons.join('; '))}.</p>`;
+                ss.innerHTML = opts.length ? opts.map((o) => `<option value="${o.start}">${rwRange(o.start, I.settings.att.months)}${o.late ? ` · deadline ${dShort(o.deadline)} passed` : ` · apply by ${dShort(o.deadline)}`}</option>`).join('') : '<option value="">No clean block that can still be applied for</option>';
+              } catch (e) { ss.innerHTML = '<option value="">—</option>'; info.innerHTML = `<p class="form-err">${esc(e.message)}</p>`; } }); },
+          onOk: (fm) => { if (!fm.p.value) throw new Error('Choose the staff.'); if (!fm.s.value) throw new Error('Choose the months.');
+            if (fm.r.value.trim().length < 3) throw new Error('Give the reason.'); if (!fm.acc.checked) throw new Error('Tick to confirm the staff member accepts the Terms & Conditions.');
+            return API.rpc('cms_rw_att_late', { p_person: fm.p.value, p_start: fm.s.value, p_words: fm.w.value, p_reason: fm.r.value, p_accept: true }); } });
+        if (ok) { toast('Sent for the HR check'); re(); }
+      });
       $$('[data-adec]', box).forEach((b) => b.addEventListener('click', async () => {
         const c = I.att.find((x) => x.id === b.dataset.adec); let r = null;
         const ok = await modal({ title: `Full Attendance · ${c.name}`, ok: 'Save decision',
           body: `${rwMonthsCells(c.now)}<div class="grid-2 tight"><label class="fld"><span>Decision</span><select name="d"><option value="1">Approve: pay with the salary</option><option value="0">Do not approve</option></select></label>
-            <label class="fld"><span>Amount (RM)</span><input name="a" type="number" step="0.01" min="1" value="${I.settings.att.amount ?? ''}"></label>
+            <label class="fld"><span>Amount (RM)</span><input name="a" type="number" step="0.01" min="1" value="${I.settings.att.amount_per_month ? m2(I.settings.att.amount_per_month * c.months).replace(/,/g, '') : ''}"></label>
             <label class="fld fld-2"><span>Note (required if not approved)</span><textarea name="n" rows="2"></textarea></label></div>`,
           onOk: async (fm) => { r = await API.rpc('cms_rw_att_decide', { p_id: c.id, p_approve: fm.d.value === '1', p_amount: fm.a.value ? Number(fm.a.value) : null, p_note: fm.n.value }); } });
         if (ok) { toast(r ? `Approved: in the ${rwMonth(r.pay_month)} payroll${r.in_payroll ? '' : ' (no payroll record: add it by hand)'}` : 'Not approved'); re(); }
@@ -7035,7 +7077,7 @@
       $('#rw-inc-set', box)?.addEventListener('submit', async (e) => {
         e.preventDefault(); const fm = e.target;
         const ms = [0, 1, 2, 3].map((i) => ({ month: fm[`rm${i}`].value, amount: fm[`ra${i}`].value })).filter((m) => m.month);
-        try { await API.rpc('cms_rw_inc_settings_set', { p: { att: { amount: fm.aa.value, months: Number(fm.am.value), allow_probation: fm.ap.checked, allow_part_time: fm.pt.checked }, ref: { milestones: ms, hold_until_confirmed: fm.hold.checked } } }); toast('Saved'); re(); }
+        try { await API.rpc('cms_rw_inc_settings_set', { p: { att: { amount_per_month: fm.aa.value, months: Number(fm.am.value), apply_within: Number(fm.aw.value || 1), allow_probation: fm.ap.checked, allow_part_time: fm.pt.checked, tc_text: fm.tc.value }, ref: { milestones: ms, hold_until_confirmed: fm.hold.checked } } }); toast('Saved'); re(); }
         catch (x) { toast(x.message, 'err'); }
       });
     };
