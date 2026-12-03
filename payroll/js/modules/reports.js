@@ -338,8 +338,8 @@ export async function render(el, ctx, params, query) {
         const tag = final ? '' : 'DRAFT ';
         try {
           await downloadXlsx(`${final ? '' : 'DRAFT_'}payroll_report_${month.slice(0, 7)}.xlsx`, groups.flatMap((g) => { const pc = payCols(g.lines); const lc = leaveCols(g.lines); const sh = String(coShort(g.cid)).slice(0, 22);
-            return [{ name: `${sh} pay`, title: [`${tag}${coName(g.cid)}`, `${tag}Monthly payroll report · ${monthLabel(month)} · ${stamp}`], header: payHeader(pc), rows: g.lines.map((l, i) => payRow(pc)(l, i + 1)), total: payTotal(pc, g.lines) },
-              { name: `${sh} leave`, title: [`${tag}${coName(g.cid)}`, `${tag}Leave (days) · ${monthLabel(month)}`], header: leaveHeader(lc), rows: g.lines.map((l, i) => leaveRow(lc)(l, i + 1)), total: leaveTotal(lc, g.lines) }]; }));
+            return [{ name: `${sh} pay`, title: [`${tag}${coName(g.cid)}`, `${tag}Monthly payroll report · ${monthLabel(month)} · ${stamp}`], header: payHeader(pc), bands: true, rows: g.lines.map((l, i) => payRow(pc)(l, i + 1)), total: payTotal(pc, g.lines) },
+              { name: `${sh} leave`, title: [`${tag}${coName(g.cid)}`, `${tag}Leave (days) · ${monthLabel(month)}`], header: leaveHeader(lc), bands: true, rows: g.lines.map((l, i) => leaveRow(lc)(l, i + 1)), total: leaveTotal(lc, g.lines) }]; }));
         } catch (e) { toast(e.message || String(e), 'error'); }
       } }, 'Download Excel'));
     body.append(h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('div', {}, h('h2', {}, `Payroll report · ${monthLabel(month)}${final ? '' : ' · DRAFT'}`),

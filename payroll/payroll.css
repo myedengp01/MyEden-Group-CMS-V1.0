@@ -391,3 +391,12 @@
 .myp .sheet.payrep .rp-table td, .myp .sheet.payrep .rp-table tfoot th {padding: .7mm .9mm; font-size: 1em;}
 /* the table's font follows the page width and the number of columns (set on the table), the same on screen and in print */
 .myp .sheet.payrep .rp-table {width: 100%; font-size: min(6.8pt, calc(100cqi / var(--rp-em, 120)));}
+
+/* v2026.12.03: payroll report rows light green, lighter green, none (repeating); the page fills the width of the card above on screen */
+.myp .sheet.payrep .rp-table tbody tr:nth-child(3n+1) td {background: #dcefe7;}
+.myp .sheet.payrep .rp-table tbody tr:nth-child(3n+2) td {background: #eef8f3;}
+.myp .sheet.payrep {-webkit-print-color-adjust: exact; print-color-adjust: exact;}
+@media screen {
+  .myp .rp-preview {justify-content: stretch;}
+  .myp .rp-preview .sheet.payrep {width: auto; min-width: 297mm;}
+}
