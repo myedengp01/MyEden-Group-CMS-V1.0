@@ -2796,7 +2796,7 @@
   }
 
   /** The letter body (HTML), MEG-EAF V2 Build 16 wording. */
-  function loecHtml(d) {
+  function loecHtml(d, tpl) {   // tpl: the template wording (v2026.12.05); without it, the built-in 2.0 wording below (kept one release as a fallback)
     const code = d.companyCode; const p = d.p; const c = d.company; const out = [];
     const H = (s) => out.push(`<p class="lx-h">${s}</p>`);
     const add = (n, t) => out.push(`<div class="lx-c"><span class="lx-n">${n}</span><div>${t}</div></div>`);
@@ -2812,8 +2812,10 @@
     else if (code === 'abn') wh += ', subject to lawful event or project scheduling where applicable';
     if (d.workingScheduleNote) wh += `<br><small>${d.workingScheduleNote}</small>`;
     out.push(`<p class="lx-conf">PRIVATE &amp; CONFIDENTIAL</p><p>${d.letterDateFmt}</p><div class="lx-tight"><p>${d.name}</p><p>${d.ic}</p>${d.addrLines.map((l) => `<p>${l}</p>`).join('')}</div>`,
-      `<p class="lx-dear">Dear ${d.title} ${d.name},</p><p class="lx-subj">LETTER OF OFFER &amp; CONTRACT OF EMPLOYMENT — ${String(d.jobTitle).toUpperCase()}</p>`,
-      `<p>This Letter of Offer and Contract of Employment is made on <strong>${d.letterDateFmt}</strong> between:</p><p><strong>${esc(c.name || '')}</strong> (Company No.: <strong>${esc(c.registration_no || '')}</strong>), a company incorporated in Malaysia with its registered address at <strong>${esc(c.registered_address || '')}</strong> ("the Employer"), and</p>`,
+      `<p class="lx-dear">Dear ${d.title} ${d.name},</p><p class="lx-subj">LETTER OF OFFER &amp; CONTRACT OF EMPLOYMENT — ${String(d.jobTitle).toUpperCase()}</p>`);
+    if (tpl) out.push(loecTplHtml(tpl, d));
+    else {
+    out.push(`<p>This Letter of Offer and Contract of Employment is made on <strong>${d.letterDateFmt}</strong> between:</p><p><strong>${esc(c.name || '')}</strong> (Company No.: <strong>${esc(c.registration_no || '')}</strong>), a company incorporated in Malaysia with its registered address at <strong>${esc(c.registered_address || '')}</strong> ("the Employer"), and</p>`,
       `<p><strong>${d.name}</strong> (NRIC/Passport No.: <strong>${d.ic}</strong>), of <strong>${d.addrInline}</strong> ("the Employee").</p><p><strong>This is one combined employment agreement.</strong> By signing it after reviewing the complete document and all included Appendices, the Employee accepts the offer of employment and agrees to the Employment Contract at the same time.</p>`,
       `<p>The Employer employs the Employee, and the Employee agrees to serve the Employer, on the following salient terms and conditions:</p><table class="lx-salient"><tr><th style="width:42%">Salient Term</th><th>Detail</th></tr>`
       + `<tr><td>a. Job Title</td><td>${d.jobTitle}${d.family || d.jdLevel || d.jdReference ? `<br><small>${[d.family, d.jdLevel, d.jdReference ? `JD Ref: ${d.jdReference}` : ''].filter(Boolean).join(' · ')}</small>` : ''}</td></tr><tr><td>b. Commencement Date</td><td>${d.startDateFmt}</td></tr>${fixed}`
@@ -2937,6 +2939,7 @@
     H('19. MANUAL SIGNING, RECORD COPY AND STAMP DUTY');
     add('19.1', 'This Contract is intended to be reviewed and signed manually by the Employee and an authorised Employer representative. The signed paper agreement may be scanned and uploaded into the Company’s employment system as the official digital record copy.');
     add('19.2', 'This Contract shall be stamped in accordance with applicable Malaysian stamp duty requirements within the required timeframe.');
+    }
     // acceptance and manual signing (Build 16)
     out.push(`<div class="lx-sign"><p class="lx-h" style="margin-top:4mm">ACCEPTANCE AND MANUAL SIGNING</p><p>By signing below, the Employee confirms that the complete Letter of Offer &amp; Contract of Employment and all included Appendices have been reviewed, the offer is accepted, and the employment contract is agreed at the same time.</p>
       <table class="lx-sigtable"><tr><td>For and on behalf of the Employer<div class="lx-es">${sigBox({ esign: { sig: d.esign?.sig, stamp: d.esign?.stamp }, preview: !!d.esign?.preview, esignEmpty: d.esign?.empty || '', layout: d.esign?.layout, edit: !!d.esign?.edit }, true)}</div>Name:${d.signerName ? ` ${d.signerName}` : ''}<br>Designation:${d.signerDesig ? ` ${d.signerDesig}` : ''}<br>Date:</td>
@@ -2965,13 +2968,163 @@
     });
     return out.join('');
   }
+  // ---- v2026.12.05: the offer letter wording is a template (HR Letters › Templates › LOEC), versioned; the layout stays here.
+  // Template lines: "# HEADING" (numbered 1., 2. …), "- clause" (numbered 1.1, 1.2 …), "[table Title]" / "[table]" (salient terms) … "[/table]"
+  // with "|! head | head |" and "| cell | cell |" rows, any other line = a paragraph. [b]…[/b] bold, [small]…[/small] small.
+  // {{placeholders}} come from the offer terms; [[IF x]] / [[IFNOT x]] / [[IF company=hds]] … [[END]] choose the optional parts.
+  const LOEC_TPL_KEYS = ['letter_date', 'employer_name', 'employer_reg', 'employer_address', 'employee_name', 'employee_ic', 'employee_address', 'job_title', 'job_title_sub',
+    'start_date', 'employment_type', 'fixed_term_end', 'probation_months', 'probation_notice', 'probation_notice_unit', 'basic_pay', 'salary_words', 'fixed_allowance',
+    'other_allowance', 'total_fixed', 'total_allowances', 'working_days', 'working_hours', 'schedule_note_small', 'schedule_text', 'on_working_days', 'schedule_note_after',
+    'weekly_hours', 'off_day', 'rest_day', 'work_location', 'work_location_text', 'reporting_name', 'department', 'ot_category', 'handbook'];
+  const LOEC_TPL_CONDS = ['fixed_term', 'hourly', 'has_fixed_allowance', 'has_other_allowance', 'hourly_allowances', 'has_working_days', 'part_time_weekly',
+    'clause_ot', 'clause_al_prorate', 'clause_al_excess', 'company', 'company_other'];
+  function loecVars(d) {
+    const p = d.p; const c = d.company || {}; const yes = (b) => (b ? 'yes' : '');
+    const ft = d.employmentType === 'Fixed-Term Full-Time' && !!d.fixedTermEnd; const hourly = d.payBasis === 'hourly';
+    const sub = d.family || d.jdLevel || d.jdReference ? `<br><small>${[d.family, d.jdLevel, d.jdReference ? `JD Ref: ${d.jdReference}` : ''].filter(Boolean).join(' · ')}</small>` : '';
+    const v = { letter_date: d.letterDateFmt, employer_name: esc(c.name || ''), employer_reg: esc(c.registration_no || ''), employer_address: esc(c.registered_address || ''),
+      employee_name: d.name, employee_ic: d.ic, employee_address: d.addrInline, job_title: d.jobTitle, job_title_sub: sub, start_date: d.startDateFmt,
+      employment_type: d.employmentType, fixed_term_end: d.fixedTermEnd, probation_months: d.probationMonths || '—', probation_notice: d.probationNotice || '—',
+      probation_notice_unit: d.probationNoticeUnit, basic_pay: d.basicSalaryFmt, salary_words: d.salaryWords, fixed_allowance: d.fixedAllowanceFmt,
+      other_allowance: d.otherAllowanceFmt, total_fixed: d.totalFixedFmt, total_allowances: lxMoney(d.fixedAllowance + d.otherAllowance), working_days: d.workingDays,
+      working_hours: d.workingHoursText || `From ${d.timeFrom} to ${d.timeTo}`, schedule_note_small: d.workingScheduleNote ? `<br><small>${d.workingScheduleNote}</small>` : '',
+      schedule_text: d.workingHoursText || 'the agreed working schedule', on_working_days: d.workingDays ? ` on ${d.workingDays}` : '',
+      schedule_note_after: d.workingScheduleNote ? ` ${d.workingScheduleNote}` : '', weekly_hours: d.weeklyHours, off_day: esc(p.offDay), rest_day: esc(p.restDay),
+      work_location: d.workLocation, work_location_text: esc(p.workLocationText), reporting_name: d.reportingName, department: d.dept,
+      ot_category: d.otCategory || 'to be determined in the HR record', handbook: esc(p.handbook) };
+    const k = { fixed_term: yes(ft), hourly: yes(hourly), has_fixed_allowance: yes(d.fixedAllowance), has_other_allowance: yes(d.otherAllowance),
+      hourly_allowances: yes(hourly && (d.fixedAllowance || d.otherAllowance)), has_working_days: yes(d.workingDays), part_time_weekly: yes(d.weeklyHours && d.employmentType === 'Part-Time'),
+      clause_ot: yes(d.clauses.ot), clause_al_prorate: yes(d.clauses.alProrate), clause_al_excess: yes(d.clauses.alExcess),
+      company: d.companyCode, company_other: yes(!['hds', 'abn'].includes(d.companyCode)) };
+    return { v, k };
+  }
+  // template text is escaped (& < >), its own markup kept; placeholder values are already safe HTML from loecData
+  const lxText = (txt, v) => String(txt).split(/(\{\{[a-z0-9_]+\}\})/).map((part) => {
+    const m = part.match(/^\{\{([a-z0-9_]+)\}\}$/); if (m) return v[m[1]] == null ? '' : String(v[m[1]]);
+    return part.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\[b\]/g, '<strong>').replace(/\[\/b\]/g, '</strong>')
+      .replace(/\[small\]/g, '<small>').replace(/\[\/small\]/g, '</small>');
+  }).join('');
+  function loecTplHtml(body, d) {
+    const { v, k } = loecVars(d); const out = []; let h = 0; let c = 0; let tb = null;
+    const cells = (ln) => ln.replace(/^\|!?/, '').replace(/\|\s*$/, '').split('|').map((x) => x.trim());
+    for (const raw of condText(body, k).split('\n')) {
+      const ln = raw.trim(); if (!ln) continue;
+      if (tb) {
+        if (ln === '[/table]') { out.push(tb.title === null ? `<table class="lx-salient">${tb.rows.join('')}</table>` : `<div class="lx-tbl"><p class="lx-tt">${lxText(tb.title, v)}</p><table>${tb.rows.join('')}</table></div>`); tb = null; continue; }
+        if (ln.startsWith('|!')) { tb.rows.push(`<tr>${cells(ln).map((x, i) => `<th${tb.title === null && i === 0 ? ' style="width:42%"' : ''}>${lxText(x, v)}</th>`).join('')}</tr>`); continue; }
+        if (ln.startsWith('|')) { tb.rows.push(`<tr>${cells(ln).map((x) => `<td>${lxText(x, v)}</td>`).join('')}</tr>`); continue; }
+      }
+      const t = ln.match(/^\[table(?:\s+(.+))?\]$/); if (t) { tb = { title: t[1] == null ? null : t[1], rows: [] }; continue; }
+      if (ln.startsWith('# ')) { h += 1; c = 0; out.push(`<p class="lx-h">${h}. ${lxText(ln.slice(2).trim(), v)}</p>`); continue; }
+      if (ln.startsWith('- ')) { c += 1; out.push(`<div class="lx-c"><span class="lx-n">${h}.${c}</span><div>${lxText(ln.slice(2).trim(), v)}</div></div>`); continue; }
+      out.push(`<p>${lxText(ln, v)}</p>`);
+    }
+    return out.join('');
+  }
+  // a template check before it is saved: markers pair up, placeholders and switches are known, tables close (LOEC template editor)
+  function loecTplCheck(body) {
+    const cc = condCheck(body); if (cc) return cc;
+    const bad = [...String(body || '').matchAll(/\{\{([^}]*)\}\}/g)].map((m) => m[1]).filter((x) => !LOEC_TPL_KEYS.includes(x));
+    if (bad.length) return `Unknown placeholder(s): ${[...new Set(bad)].map((x) => `{{${x}}}`).join(', ')}.`;
+    const badc = [...String(body || '').matchAll(/\[\[IF(?:NOT)?\s+([a-z0-9_]+)/g)].map((m) => m[1]).filter((x) => !LOEC_TPL_CONDS.includes(x));
+    if (badc.length) return `Unknown switch(es): ${[...new Set(badc)].join(', ')}.`;
+    let open = false; for (const ln of String(body || '').split('\n').map((x) => x.trim())) { if (/^\[table(\s.*)?\]$/.test(ln)) { if (open) return 'A [table] starts before the previous one ends with [/table].'; open = true; } else if (ln === '[/table]') { if (!open) return '[/table] without [table].'; open = false; } }
+    if (open) return 'A [table] has no [/table].';
+    if (!/^#\s/m.test(body)) return 'The template has no headings (# HEADING).';
+    return '';
+  }
+  // a sample letter for the preview (made-up applicant; the real company details where the CMS has them)
+  function loecSample(co, typ, basis) {
+    const cmsCo = (window.CMS_COMPANIES || []).find((c) => c.code === LOEC_CMS[co]) || {};
+    const G = { applicant: { name: 'SAMPLE APPLICANT', gender: 'Female', ic1: '000000', ic2: '00', ic3: '0000', addr1: 'No. 1, Jalan Contoh', postcode_town: '81100 Johor Bahru', state: 'Johor' },
+      companies: [{ eaf: co, name: cmsCo.name || co.toUpperCase(), registration_no: '(company no.)', registered_address: '(registered address)', handbook: `${cmsCo.short || 'MyEden Group'} Employee Handbook v2.0` }] };
+    const today = new Date(Date.now() + 8 * 36e5).toISOString().slice(0, 10);
+    const T = { letterDate: today, finalStart: today, v2EmploymentType: typ, v2FixedTermEnd: typ === 'Permanent Full-Time' ? '' : '2027-12-31', v2PayBasis: basis,
+      finalSalary: basis === 'hourly' ? '10' : '2500', v2FixedAllowance: '100', finalFrom: '08:00', finalTo: '17:00', v2WorkingDays: 'Monday to Friday', cmsWeeklyHours: typ === 'Part-Time' ? '24' : '',
+      v2ResolvedJobTitle: 'Sample Position', jobTitleLevel: 'L1|Sample Position', v2JdReference: 'SAMPLE-JD-001', finalDept: 'Sample Department', reportingName: 'Sample Manager',
+      workLocation: 'Sample centre address', v2OtCategory: 'statutory_ot', v2ProbationMonths: '3', v2ProbationNotice: '4', cmsClauseOt: true, cmsClauseAlProrate: true, cmsClauseAlExcess: true,
+      cmsSignatoryName: 'SAMPLE SIGNATORY', cmsSignatoryDesignation: 'Director', appendix1Text: 'JOB PURPOSE\nThe job description of the position comes from the JD Manual.' };
+    return loecData(G, T, co, null);
+  }
+  // HR Letters › Templates › Offer letter (LOEC) wording: edit, preview, submit; an approver (never the editor) makes it the next version
+  async function loecTemplateWindow() {
+    let X; try { X = await API.rpc('cms_loec_template_get'); } catch (e) { toast(API.friendly ? API.friendly(e) : e.message, 'err'); return false; }
+    const P = X.pending; const mine = P && P.by === X.me; const waiting = !!(P && P.submitted_at);
+    let changed = false;
+    const status = !P ? `<span class="tag ok xs">Version ${esc(X.version)} in use</span>`
+      : waiting ? `<span class="tag warn xs">Change waiting for approval</span> <small class="muted">by ${esc(P.by_name || '')} · ${esc(P.reason || '')}</small>`
+        : P.rejected ? `<span class="tag bad xs">Change sent back</span> <small class="muted">by ${esc(P.rejected_by || '')}: ${esc(P.rejected)}</small>`
+          : `<span class="tag xs">Change in draft</span> <small class="muted">by ${esc(P.by_name || '')}</small>`;
+    const ro = !X.can_edit;
+    const vers = (X.versions || []).map((v) => `<tr><td><b>${esc(v.version)}</b>${v.version === X.version ? ' <span class="tag ok xs">in use</span>' : ''}</td><td class="nowrap">${dShort(v.at)}</td><td>${esc(v.reason || '')}${v.by ? `<small class="sub">${esc(v.by)}</small>` : ''}</td><td class="num">${num(v.letters || 0)}</td>
+      <td class="nowrap"><button type="button" class="btn sm ghost" data-vv="${esc(v.version)}">View</button></td></tr>`).join('');
+    const opt = (list, cur) => list.map(([k, l]) => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(l)}</option>`).join('');
+    await modal({ title: `Offer letter (LOEC) wording · version ${X.version}`, wide: true, ok: null, cancel: 'Close',
+      body: `<p class="small">${status}</p>
+        <p class="muted small">The wording of every new offer letter. The layout stays the same (letterhead, numbering, tables, signature, Appendix 1). Letters already issued keep the version they were made with; a draft uses the newest version.
+          ${X.can_approve ? '' : ' A change goes live when someone with “Approve offer letter wording” approves it.'}</p>
+        <label class="fld"><span>Wording ${P ? `<small class="muted">— the change${waiting ? ' waiting for approval' : ''}, based on version ${esc(P.base || X.version)}</small>` : ''}</span>
+          <textarea name="body" rows="22" spellcheck="true" style="font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.45"${ro ? ' readonly' : ''}>${esc(P ? P.body : X.body || '')}</textarea></label>
+        <p class="small" data-chk></p>
+        ${X.can_edit ? `<label class="fld"><span>Reason for the change</span><input name="reason" maxlength="300" value="${esc(P?.reason || '')}" placeholder="e.g. Clause 7.4 reworded after the 2027 Employment Act amendment"></label>` : ''}
+        <div class="btn-row" style="flex-wrap:wrap;gap:6px">
+          <select name="pco" class="sm">${opt([['meg', 'MyEden Group'], ['meh', 'MyEden Edu Hub'], ['hds', 'Happy Dino'], ['abn', 'Aborne Project']], 'meg')}</select>
+          <select name="ptyp" class="sm">${opt(LOEC_TYPES.map((t) => [t, t]), 'Permanent Full-Time')}</select>
+          <select name="pbas" class="sm">${opt([['monthly', 'Monthly'], ['hourly', 'Hourly']], 'monthly')}</select>
+          <button type="button" class="btn sm" data-prev>${icon('eye')}Preview a sample letter</button>
+          ${X.can_edit ? `<button type="button" class="btn sm ghost" data-save="0">Save draft</button><button type="button" class="btn sm primary" data-save="1">Submit for approval</button>` : ''}
+          ${P && (mine || X.can_approve) ? '<button type="button" class="btn sm ghost" data-discard>Discard the change</button>' : ''}
+          ${waiting && X.can_approve && !mine ? '<button type="button" class="btn sm primary" data-appr>Approve as the next version</button><button type="button" class="btn sm danger" data-back>Send back…</button>' : ''}
+          ${waiting && mine && X.can_approve ? '<small class="muted">You made this change, so someone else approves it.</small>' : ''}
+        </div>
+        <details class="small" style="margin-top:10px"><summary>How to write the wording</summary>
+          <ul class="tight"><li><code># HEADING</code> a numbered heading (1., 2. …) · <code>- text</code> a numbered clause under it (1.1, 1.2 …) · any other line is a paragraph.</li>
+          <li><code>[table Title]</code> … <code>[/table]</code> a table (<code>[table]</code> without a title is the salient-terms table); rows <code>|! head | head |</code> and <code>| cell | cell |</code>.</li>
+          <li><code>[b]bold[/b]</code>, <code>[small]small[/small]</code>.</li>
+          <li>Optional parts: a line starting <code>[[IF name]]</code> or <code>[[IFNOT name]]</code> shows only that line; on a line of its own it starts a block ending with <code>[[END]]</code>. Company: <code>[[IF company=hds]]</code> (meg, meh, hds, abn).</li>
+          <li>Switches: ${LOEC_TPL_CONDS.map((k) => `<code>${k}</code>`).join(' ')}</li>
+          <li>Placeholders: ${LOEC_TPL_KEYS.map((k) => `<code>{{${k}}}</code>`).join(' ')}</li></ul></details>
+        <details class="small"><summary>Versions (${(X.versions || []).length})</summary><div class="table-wrap"><table class="data compact"><thead><tr><th>Version</th><th>Date</th><th>Reason</th><th class="num">Letters</th><th></th></tr></thead><tbody>${vers}</tbody></table></div></details>`,
+      onOpen: (w, close) => {
+        const f = $('form', w); const ta = f.body; const chk = $('[data-chk]', f);
+        const doCheck = () => { const m = loecTplCheck(ta.value); chk.innerHTML = m ? `<span class="bad-txt">${icon('shield')}${esc(m)}</span>` : `<span class="muted">${icon('check-circle')}The wording checks out.</span>`; return !m; };
+        doCheck(); ta.addEventListener('input', doCheck);
+        $('[data-prev]', f).addEventListener('click', () => {
+          if (!doCheck()) return;
+          docOverlay('Offer letter sample', [loecSheet(loecSample(f.pco.value, f.ptyp.value, f.pbas.value), 'SAMPLE', { version: P || ta.value !== X.body ? `${X.version} + change` : X.version, body: ta.value })]);
+        });
+        $$('[data-save]', f).forEach((b) => b.addEventListener('click', async () => {
+          if (!doCheck()) return; const sub = b.dataset.save === '1';
+          try { await API.rpc('cms_loec_template_save', { p_body: ta.value, p_reason: f.reason.value.trim(), p_submit: sub }); changed = true;
+            toast(sub ? 'Sent for approval' : 'Change saved as a draft'); close(true); } catch (e) { toast(API.friendly ? API.friendly(e) : e.message, 'err'); }
+        }));
+        $('[data-discard]', f)?.addEventListener('click', async () => {
+          if (!(await confirmBox('Discard the change?', 'The wording stays at the version in use.', 'Discard', true, async () => { await API.rpc('cms_loec_template_discard'); }))) return;
+          changed = true; toast('Change discarded'); close(true); });
+        $('[data-appr]', f)?.addEventListener('click', async () => {
+          if (!(await confirmBox('Approve the new wording?', `It becomes version ${esc(X.version.split('.')[0])}.${Number(X.version.split('.')[1] || 0) + 1} and is used for every new offer letter and every draft from now on. Letters already issued keep their version.`, 'Approve', false,
+            async () => { const r = await API.rpc('cms_loec_template_review', { p_approve: true, p_note: null }); toast(`Version ${r.version} approved`); }))) return;
+          changed = true; close(true); });
+        $('[data-back]', f)?.addEventListener('click', async () => {
+          const ok = await modal({ title: 'Send the change back', ok: 'Send back', danger: true, body: '<label class="fld"><span>Reason</span><textarea name="note" rows="3"></textarea></label>',
+            onOk: async (g) => { if (!g.note.value.trim()) throw new Error('Give the reason.'); await API.rpc('cms_loec_template_review', { p_approve: false, p_note: g.note.value.trim() }); } });
+          if (ok) { changed = true; toast('Sent back'); close(true); } });
+        $$('[data-vv]', f).forEach((b) => b.addEventListener('click', async () => {
+          try { const V = await API.rpc('cms_loec_template_version', { p_version: b.dataset.vv });
+            docOverlay(`Offer letter wording ${V.version}`, [loecSheet(loecSample(f.pco.value, f.ptyp.value, f.pbas.value), 'SAMPLE', { version: V.version, body: V.body })]); }
+          catch (e) { toast(e.message, 'err'); } }));
+      } });
+    return changed;
+  }
+  window.CMS_LOEC_TEST = { data: (...a) => loecData(...a), html: (d, tpl) => loecHtml(d, tpl), check: (b) => loecTplCheck(b) };   // used by the automated tests only
+
   /** The letter as printable sheets: the letter, then each appendix as its own sheet, so an appendix always starts on a new page
    *  (on screen too). Letterhead repeated at the top and the reference line at the foot of every printed page (v2026.11.06). */
-  function loecSheet(d, ref) {
+  function loecSheet(d, ref, tpl) {   // tpl: { version, body } of the template wording (v2026.12.05)
     const head = LETTERHEADS[LOEC_CMS[d.companyCode]];
     const top = head ? `<img class="lt-head" src="${esc(asset(head))}" alt="${esc(d.company.name || '')} letterhead">` : `<div class="doc-head"><div class="doc-co"><div class="doc-co-name">${esc(d.company.name || '')}</div></div></div>`;
-    const foot = `Ref: ${esc(ref || `${d.p.prefix}-LOEC`)} · Version 2.0 · Combined Letter of Offer &amp; Employment Contract`;
-    return loecHtml(d).split(LX_PAGE).map((part, i) => `<section class="sheet letter loec${i ? ' lx-appx-sheet' : ''}"><table class="lt-frame"><thead><tr><td>${top}</td></tr></thead>
+    const foot = `Ref: ${esc(ref || `${d.p.prefix}-LOEC`)} · Version ${esc(tpl?.version || '2.0')} · Combined Letter of Offer &amp; Employment Contract`;
+    return loecHtml(d, tpl?.body || null).split(LX_PAGE).map((part, i) => `<section class="sheet letter loec${i ? ' lx-appx-sheet' : ''}"><table class="lt-frame"><thead><tr><td>${top}</td></tr></thead>
       <tfoot><tr><td><div class="lx-foot">${foot}</div></td></tr></tfoot>
       <tbody><tr><td><div class="lt-body lx-body">${part}</div></td></tr></tbody></table></section>`).join('');
   }
@@ -3049,7 +3202,11 @@
     const lxLayout = () => ({ sig: esBox('sig', T.cmsEsignLayout, lxSig()?.layout), stamp: esBox('stamp', T.cmsEsignLayout, lxStampDef()) });
     const lxEsign = () => { if (esImgs) return { ...esImgs, layout: rec?.esign?.layout || lxLayout() }; if (rec && rec.status !== 'draft') return null; lxPvLoad(); const why = lxUsable(lxSig()) && lxPv?.sig ? '' : lxWhy() || 'Signature space';
       return { ...(lxPv || {}), preview: true, empty: why, layout: lxLayout(), edit: !!(editable && lxPv && (lxPv.sig || lxPv.stamp)) }; };
-    const sheetNow = () => loecSheet(loecData(G, T, co, lxEsign()), rec?.document_id);
+    // the wording: a draft (or a new letter) uses the newest template version; an issued letter keeps the version it was made with
+    const lxTpl = () => { const cur = G.template && G.template.body && /(^|\n)# /.test(G.template.body) ? G.template : null;
+      if (!rec || rec.status === 'draft') return cur;
+      const v = rec.template_version || '2.0'; const b = (G.template_bodies || {})[v]; return b ? { version: v, body: b } : (cur && cur.version === v ? cur : { version: v, body: null }); };
+    const sheetNow = () => loecSheet(loecData(G, T, co, lxEsign()), rec?.document_id, lxTpl());
     const ents = J ? Object.fromEntries(J.entities.map((x) => [x.id, x])) : {};
     const jdList = () => (J ? J.positions.filter((p2) => (ents[p2.entity_id]?.code || '').toUpperCase() === LOEC_CMS[co]) : []);
     const fieldsHtml = () => {
@@ -3127,7 +3284,7 @@
     $('#lx-body', el).innerHTML = `
       <section class="card"><div class="card-head"><h3>${esc(A.name || '')}</h3><span class="muted small">${esc(coShort(G.company))} · ${appStageTag(G.stage)}${G.decision ? ` · decision: ${esc(G.decision)}` : ''}</span></div>
         <div id="lx-status">${statusHtml()}</div>
-        <p class="muted small">Combined Letter of Offer &amp; Contract of Employment, Version 2.0. HR / Admin prepares, an Admin or Director approves, then it is issued — with the signatory's e-signature and the company stamp if chosen. Changing a draft after it was sent or approved needs approval again. It is listed in HR Letters with every other letter; the signed copy, verification and stamp duty are recorded in the application window and show on Offers &amp; Onboarding.</p>
+        <p class="muted small">Combined Letter of Offer &amp; Contract of Employment, wording version <b>${esc(lxTpl()?.version || '2.0')}</b>${rec && rec.status === 'draft' && rec.template_version && G.template?.version && rec.template_version !== G.template.version ? ` <span class="tag warn xs">the wording changed to ${esc(G.template.version)} since this draft was started — saving it uses ${esc(G.template.version)}</span>` : ''} (HR Letters › Templates › Offer letter wording). HR / Admin prepares, an Admin or Director approves, then it is issued — with the signatory's e-signature and the company stamp if chosen. Changing a draft after it was sent or approved needs approval again. It is listed in HR Letters with every other letter; the signed copy, verification and stamp duty are recorded in the application window and show on Offers &amp; Onboarding.</p>
         <div class="btn-row" id="lx-btns">${btns()}</div><p class="form-err" id="lx-err" hidden></p></section>
       <div class="lt-split lx-split">${editable ? `<section class="card"><div class="card-head"><h3>Offer terms</h3><span class="muted small">Saved to the application's Office Use too.</span></div><div id="lx-fields">${fieldsHtml()}</div><div id="lx-check"></div></section>` : ''}
         <section class="card"><div class="card-head"><h3>Letter</h3>${stamp() ? `<span class="tag warn xs">${esc(stamp())}</span>` : ''}</div><div class="lt-prev lx-prev" id="lx-prev"></div></section></div>`;
@@ -8569,7 +8726,7 @@
       approve: L.can_approve ? L.letters.filter((l) => l.status === 'pending_approval' && l.created_by !== me) : [],
       issue: L.can_issue ? L.letters.filter((l) => l.status === 'approved') : [],
       back: L.letters.filter((l) => l.status === 'draft' && l.rejected && l.created_by === me),
-      tpls: L.can_publish ? L.templates.filter((t) => t.status === 'pending' || t.pending?.submitted_at || t.retire_request) : [] });
+      tpls: L.templates.filter((t) => (t.code === 'LOEC' ? can('letters.loec_template', 'V') && t.pending?.submitted_at : L.can_publish && (t.status === 'pending' || t.pending?.submitted_at || t.retire_request))) });
     const T0 = todo(); const nTodo = T0.approve.length + T0.issue.length + T0.back.length + T0.tpls.length;
     const f = { tab: q.get('tab') || (nTodo ? 'todo' : 'issued'), q: '', retired: false };
     const reload = async () => { const y = pageScroller().scrollTop; try { await load(); loadLettersPending(); } catch (e) { toast(e.message, 'err'); } draw(); requestAnimationFrame(() => { pageScroller().scrollTop = y; }); };
@@ -8594,7 +8751,7 @@
       if (f.tab === 'todo') {
         const sec = (h, list, when) => (list.length ? `<h4 class="sec-h">${h} <span class="muted">${list.length}</span></h4>${letterRows(list.filter(m), when)}` : '');
         box.innerHTML = (sec('Waiting for your approval', T.approve, 'Sent') + sec('Approved — ready to issue', T.issue, 'Approved') + sec('Sent back to you', T.back, 'Drafted')
-          + (T.tpls.length ? `<h4 class="sec-h">Templates to review <span class="muted">${T.tpls.length}</span></h4><div class="table-wrap"><table class="data compact"><tbody>${T.tpls.map((x) => `<tr><td><b>${esc(x.title)}</b> <small class="muted">${esc(x.code)}</small><small class="sub">${x.retire_request ? `Retire: ${esc(x.retire_request.reason)} · ${esc(x.retire_request.by_name || '')}` : x.pending?.submitted_at ? `Change: ${esc(x.pending.reason || '')} · ${esc(x.pending.by_name || '')}` : `New ${x.format === 'docx' ? 'Word' : 'text'} template · ${esc(x.created_by_name || '')}`}</small></td><td><button type="button" class="btn sm primary" data-review="${esc(x.code)}">Review…</button></td></tr>`).join('')}</tbody></table></div>` : ''))
+          + (T.tpls.length ? `<h4 class="sec-h">Templates to review <span class="muted">${T.tpls.length}</span></h4><div class="table-wrap"><table class="data compact"><tbody>${T.tpls.map((x) => `<tr><td><b>${esc(x.title)}</b> <small class="muted">${esc(x.code)}</small><small class="sub">${x.retire_request ? `Retire: ${esc(x.retire_request.reason)} · ${esc(x.retire_request.by_name || '')}` : x.pending?.submitted_at ? `Change: ${esc(x.pending.reason || '')} · ${esc(x.pending.by_name || '')}` : `New ${x.format === 'docx' ? 'Word' : 'text'} template · ${esc(x.created_by_name || '')}`}</small></td><td>${x.code === 'LOEC' ? '<button type="button" class="btn sm primary" data-loectpl>Review wording…</button>' : `<button type="button" class="btn sm primary" data-review="${esc(x.code)}">Review…</button>`}</td></tr>`).join('')}</tbody></table></div>` : ''))
           || '<div class="empty small"><p>Nothing waiting for you</p></div>';
       } else if (f.tab === 'signatures') signaturesTab(box);
       else if (f.tab === 'issued') box.innerHTML = letterRows(iss, 'Issued');
@@ -8609,7 +8766,7 @@
             <td>${tag(TPL_ST, x.status)}${x.pending?.submitted_at ? '<small class="sub">change waiting for approval</small>' : x.pending ? `<small class="sub">${x.pending.rejected ? 'change sent back' : 'change in draft'}</small>` : ''}${x.retire_request ? '<small class="sub">retirement asked</small>' : ''}${x.status === 'rejected' && x.review_note ? `<small class="sub">${esc(x.review_note)}</small>` : ''}</td>
             <td>${x.code === 'LOEC' ? '<small class="muted">from the application</small>' : x.status === 'published' ? (L.can_switch ? `<label class="switch" title="Switch on to use for letters"><input type="checkbox" data-on="${esc(x.code)}" ${x.active ? 'checked' : ''}><span></span></label>` : (x.active ? '<span class="tag ok xs">On</span>' : '<span class="tag xs">Off</span>')) : '—'}</td>
             <td class="num">${num(x.used || 0)}</td>
-            <td class="nowrap">${x.code === 'LOEC' ? '<span class="muted small">Prepared on the Offer letter page of the application (Recruitment › Applications)</span>' : `${x.status === 'published' && x.active && L.can_edit ? `<a class="btn sm" href="#/letters?ws=new&template=${encodeURIComponent(x.code)}">Use</a> ` : ''}
+            <td class="nowrap">${x.code === 'LOEC' ? `<button type="button" class="btn sm${x.pending?.submitted_at && can('letters.loec_template', 'V') ? ' primary' : ''}" data-loectpl>${x.pending?.submitted_at && can('letters.loec_template', 'V') ? 'Review wording…' : 'Wording…'}</button><small class="sub">Letters are prepared on the application's Offer letter page (Recruitment › Applications)</small>` : `${x.status === 'published' && x.active && L.can_edit ? `<a class="btn sm" href="#/letters?ws=new&template=${encodeURIComponent(x.code)}">Use</a> ` : ''}
               ${L.can_publish && (x.status === 'pending' || x.pending?.submitted_at || x.retire_request) ? `<button type="button" class="btn sm primary" data-review="${esc(x.code)}">Review…</button> ` : ''}
               ${L.can_change && x.status !== 'retired' ? `<a class="btn sm ghost" href="#/letters?${x.format === 'docx' ? 'import' : 'tpl'}=${encodeURIComponent(x.code)}">Edit</a> ` : ''}
               <button type="button" class="btn sm ghost" data-hist="${esc(x.code)}">History</button>
@@ -8635,6 +8792,7 @@
         try { await API.rpc('cms_letter_template_switch', { p_code: c.dataset.on, p_on: c.checked }); toast(`${c.dataset.on} switched ${c.checked ? 'on' : 'off'}`); reload(); }
         catch (e) { c.checked = !c.checked; toast(e.message, 'err'); } }));
       $$('[data-review]', box).forEach((b) => b.addEventListener('click', async () => { if (await reviewTemplate(L, L.templates.find((x) => x.code === b.dataset.review))) reload(); }));
+      $$('[data-loectpl]', box).forEach((b) => b.addEventListener('click', async () => { if (await loecTemplateWindow()) reload(); }));
       $$('[data-hist]', box).forEach((b) => b.addEventListener('click', () => templateHistory(L, b.dataset.hist)));
       $$('[data-retire]', box).forEach((b) => b.addEventListener('click', async () => {
         const x = L.templates.find((y) => y.code === b.dataset.retire); let out = null;
