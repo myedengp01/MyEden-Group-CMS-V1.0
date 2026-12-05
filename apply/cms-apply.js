@@ -114,8 +114,74 @@
       pb.setAttribute('style', 'background:#1565c0;color:#fff'); pb.innerHTML = '&#128424; Print / Save as PDF'; pb.onclick = function () { window.print(); };
       bar.insertBefore(pb, bar.firstChild);
       banner('<b>' + esc(a.name || '') + '</b> · the application as submitted' + (a.submitted_at ? ' on ' + esc(new Date(a.submitted_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })) : '') + ' · view only. Office Use, the offer letter and hiring are in the CMS application window.', 'view');
-      setTimeout(lockForm, 1200);   // after the post choices are put back
+      setTimeout(function () { lockForm(); if (STAFF) officeUse(VIEW); }, 1200);   // after the post choices are put back
     }).catch(function (e) { cover('<h3 style="margin-bottom:8px">Could not open the application</h3><p>' + esc(e.message) + '</p>'); });
+  }
+
+  // ---------------------------------------------------------------- For Office Use Only (v2026.12.05): HR fills it in under the
+  // application, like MEG-EAF V2; the same record as Interview & Office Use in the CMS window. Printed with the form.
+  var OFFICE_DOCS = [['IC', 'Photocopy of IC'], ['BankAcc', 'Personal bank account'], ['Certs', 'Relevant certificates']];
+  var STAGE_LABEL = { submitted: 'New', under_review: 'Under review', kiv: 'KIV', shortlisted: 'Shortlisted', offer_preparation: 'Preparing offer', offer_issued: 'Offer issued',
+    offer_accepted: 'Offer accepted', ready_for_onboarding: 'Ready for onboarding', completed: 'Hired / completed', offer_declined: 'Offer declined', rejected: 'Not selected' };
+  function officeUse(appId) {
+    rpc('cms_app_hr', { p_app: appId }).then(function (H) { drawOffice(appId, H); }).catch(function () { /* not allowed: nothing shown */ });
+  }
+  function drawOffice(appId, H) {
+    var O = H.office || {}; var ed = !!H.can_edit; var dis = ed ? '' : ' disabled';
+    var v = function (k) { return esc(O[k] == null ? '' : O[k]); };
+    var docs = Array.isArray(O.cb_doc) ? O.cb_doc : [];
+    var fld = function (label, html, wide) { return '<div class="form-group" style="' + (wide ? 'flex:1 1 100%' : 'flex:1 1 200px') + '"><label>' + label + '</label>' + html + '</div>'; };
+    var inp = function (k, type, extra) { return '<input type="' + type + '" data-of="' + k + '" value="' + v(k) + '"' + (extra || '') + dis + ' style="width:100%">'; };
+    var html = '<div class="section-title" style="background:#1a7340;color:#fff">For Office Use Only</div>'
+      + '<p style="font-size:11px;color:#555;margin:0 0 8px">Stage now: <b>' + esc(STAGE_LABEL[H.stage] || H.stage || '') + '</b>. The same record as <i>Interview &amp; Office Use</i> in the CMS application window.</p>'
+      + '<div class="form-row">' + fld('Interview date &amp; time', inp('cmsInterviewAt', 'datetime-local')) + fld('Interview place / link', inp('cmsInterviewPlace', 'text', ' maxlength="200"')) + '</div>'
+      + '<div class="form-row">' + fld('Interviewed by', inp('interviewedBy', 'text', ' maxlength="120"')) + fld('2nd interviewed by', inp('interviewedBy2', 'text', ' maxlength="120"'))
+      + fld('Decision', '<select data-of="decision"' + dis + ' style="width:100%">' + ['', 'Approved', 'Disapproved', 'KIV', 'Others'].map(function (d) { return '<option value="' + d + '"' + ((O.decision || '') === d ? ' selected' : '') + '>' + (d || '-- Select --') + '</option>'; }).join('') + '</select>') + '</div>'
+      + '<div class="form-row">' + fld('Interview notes', '<textarea data-of="cmsInterviewNotes" rows="2" maxlength="2000"' + dis + ' style="width:100%">' + v('cmsInterviewNotes') + '</textarea>', true) + '</div>'
+      + '<div class="form-row">' + fld('Final approved salary (RM)', inp('finalSalary', 'number', ' step="0.01" min="0"')) + fld('Working hours from', inp('finalFrom', 'time')) + fld('to', inp('finalTo', 'time'))
+      + fld('Start date', inp('finalStart', 'date')) + fld('Department', inp('finalDept', 'text', ' maxlength="120"')) + '</div>'
+      + '<div class="form-row"><div class="form-group" style="flex:1 1 100%"><label>Documents received</label><div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px">'
+      + OFFICE_DOCS.map(function (d) { return '<label style="font-weight:400"><input type="checkbox" data-doc="' + d[0] + '"' + (docs.indexOf(d[0]) >= 0 ? ' checked' : '') + dis + '> ' + esc(d[1]) + '</label>'; }).join('')
+      + '<label style="font-weight:400">Others <input type="text" data-of="docOther" value="' + v('docOther') + '" maxlength="120"' + dis + '></label></div></div></div>'
+      + '<div class="form-row">' + fld('Comments', '<textarea data-of="officeComments" rows="2" maxlength="2000"' + dis + ' style="width:100%">' + v('officeComments') + '</textarea>', true) + '</div>'
+      + (ed ? '<div class="eaf-off-actions" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn-action" id="btnSaveOffice" style="background:#1a7340;color:#fff">&#128190; Save Office Use</button><span id="officeSaved" style="font-size:12px;color:#1a7340"></span></div>'
+        : '<p style="font-size:11px;color:#777">Your role can view this but not change it.</p>')
+      + '<div class="eaf-off-actions" id="officeNext" style="margin-top:10px"></div>';
+    var box = document.getElementById('cmsOffice');
+    if (!box) { box = document.createElement('div'); box.id = 'cmsOffice'; box.className = 'office-box'; box.setAttribute('style', 'border:2px solid #1a7340;background:#f3faf5;max-width:900px;margin:14px auto'); var form = document.getElementById('appForm'); form.parentNode.insertBefore(box, form.nextSibling); }
+    box.innerHTML = html;
+    var save = document.getElementById('btnSaveOffice');
+    if (save) save.onclick = function () {
+      var p = {}; Array.prototype.forEach.call(box.querySelectorAll('[data-of]'), function (i) { p[i.getAttribute('data-of')] = i.value; });
+      p.cb_doc = Array.prototype.map.call(box.querySelectorAll('[data-doc]:checked'), function (i) { return i.getAttribute('data-doc'); });
+      save.disabled = true;
+      rpc('cms_app_office_save', { p_app: appId, p: p }).then(function () {
+        return rpc('cms_app_hr', { p_app: appId });
+      }).then(function (H2) { drawOffice(appId, H2); var s2 = document.getElementById('officeSaved'); if (s2) s2.textContent = 'Saved ✓ ' + new Date().toLocaleTimeString(); nextStep(appId, H2); })
+        .catch(function (e) { alert('Could not save Office Use: ' + e.message); save.disabled = false; });
+    };
+    if (ed) nextStep(appId, H);
+  }
+  // after saving: the next step for the decision, confirmed with one click (nothing moves by itself)
+  function nextStep(appId, H) {
+    var el = document.getElementById('officeNext'); if (!el) return;
+    var d = (H.office || {}).decision || ''; var nx = H.next || []; var b = [];
+    var btn = function (id, label, color) { return '<button type="button" class="btn-action" id="' + id + '" style="background:' + color + ';color:#fff">' + label + '</button>'; };
+    if (d === 'Approved') {
+      if (H.can_offer !== false && ['shortlisted', 'offer_preparation', 'submitted', 'under_review', 'kiv'].indexOf(H.stage) >= 0) b.push(btn('nxOffer', 'Prepare offer letter (LOEC)', '#1565c0'));
+      b.push('<a class="btn-action" style="background:#fff;border:1.5px solid #1a7340;color:#1a7340;text-decoration:none" href="../app/#/onboarding">Go to Offers &amp; Onboarding (hire)</a>');
+    } else if (d === 'Disapproved' && nx.indexOf('rejected') >= 0) b.push(btn('nxReject', 'Mark as Not selected', '#b71c1c'));
+    else if (d === 'KIV' && nx.indexOf('kiv') >= 0) b.push(btn('nxKiv', 'Move to KIV', '#e65100'));
+    el.innerHTML = b.length ? '<div style="background:#fff;border:1px dashed #1a7340;border-radius:6px;padding:8px 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-size:12px">Next step:</b>' + b.join('') + '</div>' : '';
+    var move = function (to, label) {
+      if (!confirm('Move this application to ' + label + '? It is recorded in the stage history.')) return;
+      rpc('cms_app_set_stage', { p_app: appId, p_to: to, p_note: 'From the full application (Office Use)' }).then(function () { return rpc('cms_app_hr', { p_app: appId }); })
+        .then(function (H2) { drawOffice(appId, H2); var s2 = document.getElementById('officeSaved'); if (s2) s2.textContent = 'Moved to ' + label + ' ✓'; })
+        .catch(function (e) { alert(e.message); });
+    };
+    var o = document.getElementById('nxOffer'); if (o) o.onclick = function () { location.href = '../app/#/loec?app=' + encodeURIComponent(appId); };
+    var r = document.getElementById('nxReject'); if (r) r.onclick = function () { move('rejected', 'Not selected'); };
+    var k = document.getElementById('nxKiv'); if (k) k.onclick = function () { move('kiv', 'KIV'); };
   }
 
   function openDraft() {

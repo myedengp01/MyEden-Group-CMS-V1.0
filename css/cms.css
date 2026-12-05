@@ -1563,3 +1563,22 @@ table.kv th { text-align: left; width: 140px; color: var(--mute); font-weight: 6
 .nav-fold .chev { margin-left: auto; width: 14px; height: 14px; transition: transform .2s; transform: rotate(90deg); }
 .nav-section.shut .nav-fold .chev { transform: rotate(0deg); }
 .nav-section.shut .nav-sec-items { display: none; }
+/* v2026.12.05: wide printouts start at the left edge (centred only when they fit); Application Summary in its own scroll box */
+.print-doc { justify-content: start; justify-content: safe center; }
+.doc-ov .print-doc { align-items: start; align-items: safe center; }
+.sum-box { max-height: calc(100vh - 310px); min-height: 300px; overflow: auto; border-top: 1px solid var(--line, #e5e7eb); }
+.sum-box .sum-addr { min-width: 16em; }
+.sum-box .sum-tbl thead th { position: sticky; top: 0; z-index: 2; background: #eef4f2; }
+.sum-box .sum-tbl .fz1, .sum-box .sum-tbl .fz2 { position: sticky; z-index: 1; background: #fff; }
+.sum-box .sum-tbl .fz1 { left: 0; min-width: 2.4em; width: 2.4em; }
+.sum-box .sum-tbl .fz2 { left: 2.4em; min-width: 9em; box-shadow: 1px 0 0 var(--line, #e5e7eb); }
+.sum-box .sum-tbl thead .fz1, .sum-box .sum-tbl thead .fz2 { z-index: 3; background: #eef4f2; }
+@media screen {
+  .print-doc:has(.sum-box) { display: block; }
+  .sheet.list-sheet.land:has(.sum-box) { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+  .doc-scroll:has(.sum-box) { overflow-x: visible; }
+}
+@media print {
+  .sum-box { max-height: none; min-height: 0; overflow: visible; border: 0; }
+  .sum-box .sum-tbl thead th, .sum-box .sum-tbl .fz1, .sum-box .sum-tbl .fz2 { position: static; box-shadow: none; }
+}

@@ -2711,11 +2711,11 @@
     const age = (d) => { if (!d) return ''; const b = new Date(d); if (isNaN(b)) return ''; const n = new Date(); let a = n.getFullYear() - b.getFullYear(); if (n < new Date(n.getFullYear(), b.getMonth(), b.getDate())) a -= 1; return a >= 0 ? String(a) : ''; };
     const now = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
     const sheet = `<section class="sheet list-sheet land"><div class="doc-head"><div class="doc-co"><div class="doc-co-name">Application Summary</div><div>${R.length} applications · printed ${esc(now)}</div></div></div>
-      <table class="data compact sum-tbl"><thead><tr><th>#</th><th>Submitted</th><th>Name</th><th>IC / Passport</th><th>Age</th><th>Email</th><th>Contact</th><th>Gender</th><th>Race</th><th>Address</th><th>Start</th>${pay ? '<th class="num">Salary</th>' : ''}<th>Job title</th><th>Hours</th><th>Department</th><th>Company</th><th>Decision</th><th>Stage</th></tr></thead><tbody>
-      ${R.map((r, i) => `<tr><td>${i + 1}</td><td class="nowrap">${dShort(r.submitted_at)}</td><td><b>${esc(r.name)}</b>${r.name_zh ? `<small class="sub">${esc(r.name_zh)}</small>` : ''}</td><td class="nowrap">${esc(r.ic || '')}</td><td>${esc(age(r.dob))}</td>
-        <td>${esc(r.email || '')}</td><td class="nowrap">${esc(r.contact || '')}</td><td>${esc(r.gender || '')}</td><td>${esc(r.race || '')}</td><td>${esc(r.address || '')}</td><td class="nowrap">${r.start ? dShort(r.start) : ''}</td>
+      <div class="sum-box"><table class="data compact sum-tbl"><thead><tr><th class="fz1">#</th><th class="fz2">Name</th><th>Submitted</th><th>IC / Passport</th><th>Age</th><th>Email</th><th>Contact</th><th>Gender</th><th>Race</th><th>Address</th><th>Start</th>${pay ? '<th class="num">Salary</th>' : ''}<th>Job title</th><th>Hours</th><th>Department</th><th>Company</th><th>Decision</th><th>Stage</th></tr></thead><tbody>
+      ${R.map((r, i) => `<tr><td class="fz1">${i + 1}</td><td class="fz2"><b>${esc(r.name)}</b>${r.name_zh ? `<small class="sub">${esc(r.name_zh)}</small>` : ''}</td><td class="nowrap">${dShort(r.submitted_at)}</td><td class="nowrap">${esc(r.ic || '')}</td><td>${esc(age(r.dob))}</td>
+        <td>${esc(r.email || '')}</td><td class="nowrap">${esc(r.contact || '')}</td><td>${esc(r.gender || '')}</td><td>${esc(r.race || '')}</td><td class="sum-addr">${esc(r.address || '')}</td><td class="nowrap">${r.start ? dShort(r.start) : ''}</td>
         ${pay ? `<td class="num">${r.salary ? esc(money(Number(r.salary))) : ''}</td>` : ''}<td>${esc(r.title || posTxt(r.post) || '')}</td><td class="nowrap">${esc(r.hours || '')}</td><td>${esc(r.department || '')}</td><td>${esc(coShort(r.company) || r.company)}</td><td>${esc(r.decision || '')}</td><td>${esc(appStageOf(r.stage)[1])}</td></tr>`).join('')}
-      </tbody></table></section>`;
+      </tbody></table></div></section>`;
     docView(el, `Application Summary ${now}`, [sheet], back);
   }
 
