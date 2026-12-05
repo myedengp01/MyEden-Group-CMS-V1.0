@@ -2343,7 +2343,7 @@
       $('#atable tbody', el).innerHTML = list.length ? list.map((r) => `<tr data-id="${esc(r.id)}" class="click" tabindex="0">
           <td class="nowrap">${dShort(r.submitted_at)}</td><td><b>${esc(r.name)}</b>${r.email ? `<small class="sub">${esc(r.email)}</small>` : ''}${!r.existing && (r.matches || []).length ? `<small class="sub"><span class="tag warn xs">Already an employee?</span> ${esc(r.matches.map((m) => m.employee_id || m.name).join(', '))}</small>` : ''}</td>
           <td>${esc(coShort(r.company))}</td><td>${esc(r.title || posTxt(r.position) || '—')}${r.title && r.position && r.title !== posTxt(r.position) ? `<small class="sub">applied: ${esc(posTxt(r.position))}</small>` : ''}</td>
-          <td>${r.existing ? '<span class="tag ok xs">Existing employee · linked</span>' : appStageTag(r.stage)}</td><td>${r.loec ? esc(LOEC[r.loec] || r.loec) : '<span class="muted">—</span>'}</td>
+          <td>${r.existing ? '<span class="tag ok xs">Existing employee · linked</span>' : appStageTag(r.stage)}</td><td>${r.loec ? esc(LOEC[r.loec] || r.loec) : !r.existing && !r.employee_id && r.decision !== 'Approved' && !['shortlisted', 'offer_preparation', 'offer_issued', 'offer_accepted', 'ready_for_onboarding', 'completed', 'rejected', 'offer_declined'].includes(r.stage) ? '<span class="tag xs" title="Set the decision to Approved in Office Use to prepare the offer letter">Needs decision</span>' : '<span class="muted">—</span>'}</td>
           <td class="nowrap">${r.start ? dShort(r.start) : '<span class="muted">—</span>'}</td>
           <td class="nowrap">${r.employee_id ? `<code>${esc(r.employee_id)}</code>${r.in_payroll ? '' : '<small class="sub warn-txt">not in payroll</small>'}` : '<span class="muted">—</span>'}</td></tr>`).join('')
         : '<tr><td colspan="8"><div class="empty small"><p>No applications here</p><span>Try another tab or clear the search.</span></div></td></tr>';
@@ -2371,6 +2371,7 @@
   async function appHrBox(box, appId, onChanged) {
     let H;
     try { H = await API.rpc('cms_app_hr', { p_app: appId }); } catch (e) { box.innerHTML = `<p class="form-err">${esc(e.message)}</p>`; return; }
+    box.dispatchEvent(new CustomEvent('aw-hr', { bubbles: true, detail: H }));   // the window's offer letter button follows the saved decision (v2026.12.05)
     const O = H.office || {}; const L = H.loec; const ed = !!H.can_edit; const off = !!H.can_offer; const dis = ed ? '' : 'disabled';
     const v = (k) => esc(O[k] == null ? '' : O[k]);
     const docs = Array.isArray(O.cb_doc) ? O.cb_doc : [];
@@ -2500,8 +2501,16 @@
     try { a = await API.rpc('cms_recruit_application', { p_id: id }); } catch (e) { toast(e.message, 'err'); return; }
     const kv = (k, v) => (v ? `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>` : '');
     // the offer letter can be prepared in the CMS once the decision is Approved (or the application is shortlisted / in the offer stages), until hired
-    const loecOk = !a.person && (a.decision === 'Approved' || ['shortlisted', 'offer_preparation', 'offer_issued', 'offer_accepted', 'ready_for_onboarding'].includes(a.stage) || !!a.loec)
-      && (can('recruitment') || can('onboarding') || isDirectorOrAdmin());
+    // v2026.12.05: the button is always there; greyed out with the reason until the decision is Approved (CLC 5 Dec 2026)
+    const loecWho = can('recruitment') || can('onboarding') || isDirectorOrAdmin();
+    const loecBtn = (decision, stage, loec) => {
+      if (!loecWho) return '';
+      if (loec) return `<a class="btn primary" href="#/loec?app=${esc(a.id)}" data-x>${icon('file-check')}Open offer letter (LOEC)</a>`;
+      if (a.person || a.existing) return `<span class="lx-off"><button type="button" class="btn" disabled>${icon('file-check')}Prepare offer letter (LOEC)</button><small class="muted">Already an employee — use HR Letters for their letters.</small></span>`;
+      if (decision === 'Approved' || ['shortlisted', 'offer_preparation', 'offer_issued', 'offer_accepted', 'ready_for_onboarding'].includes(stage)) return `<a class="btn primary" href="#/loec?app=${esc(a.id)}" data-x>${icon('file-check')}Prepare offer letter (LOEC)</a>`;
+      return `<span class="lx-off"><button type="button" class="btn" disabled title="Needs an Approved decision">${icon('file-check')}Prepare offer letter (LOEC)</button><small class="warn-txt">Needs an Approved decision to prepare the offer letter — set <b>Decision</b> to <b>Approved</b> in <a href="#" data-go-office>Interview &amp; Office Use</a> and save.</small></span>`;
+    };
+    const loecOk = loecWho && !!(a.loec || (!a.person && !a.existing && (a.decision === 'Approved' || ['shortlisted', 'offer_preparation', 'offer_issued', 'offer_accepted', 'ready_for_onboarding'].includes(a.stage))));
     const X = a.existing;
     await modal({
       title: a.name, wide: true, ok: null, cancel: 'Close',
@@ -2529,11 +2538,14 @@
         </dl>
         <h4 class="sec-h">Stage history</h4>
         ${a.events.length ? `<ol class="timeline">${a.events.map((e) => `<li><b>${esc(appStageOf(e.to)[1])}</b>${e.from ? ` <span class="muted small">from ${esc(appStageOf(e.from)[1])}</span>` : ''}<small class="sub">${dShort(e.at)} · ${esc(e.by || '—')}${e.note ? ` · ${esc(e.note)}` : ''}</small></li>`).join('')}</ol>` : '<p class="muted small">No stage changes recorded yet.</p>'}
-        <div class="btn-row">${loecOk ? `<a class="btn primary" href="#/loec?app=${esc(a.id)}" data-x>${icon('file-check')}${a.loec ? 'Open offer letter (LOEC)' : 'Prepare offer letter (LOEC)'}</a>` : ''}<a class="btn ${loecOk ? '' : 'primary'}" href="${esc(asset(`apply/?view=${encodeURIComponent(a.id)}`))}" target="_blank" rel="noopener">${icon('eye')}Full application</a>${['offer_accepted', 'ready_for_onboarding'].includes(a.stage) ? '<a class="btn" href="#/onboarding">Go to Offers &amp; Onboarding</a>' : ''}</div>
+        <div class="btn-row"><span id="aw-loec">${loecBtn(a.decision, a.stage, a.loec)}</span><a class="btn ${loecOk ? '' : 'primary'}" href="${esc(asset(`apply/?view=${encodeURIComponent(a.id)}`))}" target="_blank" rel="noopener">${icon('eye')}Full application</a>${['offer_accepted', 'ready_for_onboarding'].includes(a.stage) ? '<a class="btn" href="#/onboarding">Go to Offers &amp; Onboarding</a>' : ''}</div>
         <div id="aw-hr" class="aw-hr">${loading()}</div>
         <p class="muted small">Full application opens the form as ${esc(a.name)} submitted it (photos, IC, signature), view only, ready to print.</p>`,
       onOpen: (wrap, close) => {
         appHrBox($('#aw-hr', wrap), id, () => { changed = true; });
+        const goOffice = (e) => { const g = e.target.closest('[data-go-office]'); if (!g) return; e.preventDefault(); const d = $('#aw-hr details.aw-sec', wrap); if (d) { d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); $('[data-of="decision"]', d)?.focus(); } };
+        wrap.addEventListener('click', goOffice);
+        wrap.addEventListener('aw-hr', (e) => { const H2 = e.detail || {}; const slot = $('#aw-loec', wrap); if (slot) slot.innerHTML = loecBtn((H2.office || {}).decision, H2.stage, a.loec || H2.loec); });
         const done = () => { changed = true; close(null); };
         $$('[data-xl-p]', wrap).forEach((b) => b.addEventListener('click', async () => { if (await appLinkWindow(a, b.dataset.xlP)) done(); }));
         $('[data-xl-search]', wrap)?.addEventListener('click', async () => { const pid = await pickEmployee(`Link ${a.name} to an employee`); if (pid && await appLinkWindow(a, pid)) done(); });
@@ -3139,6 +3151,12 @@
     try { [G] = await Promise.all([API.rpc('cms_loec_get', { p_application: appId })]); try { J = await API.rpc('cms_jd'); } catch (e) { /* the JD list is optional */ } try { SGL = await signatoriesData(true); } catch (e) { /* signatory list optional */ } }
     catch (e) { $('#lx-body', el).innerHTML = errorCard(e.message); wireRetry(el); return; }
     const recs = G.records || []; const open = recs.find((r) => r.status === 'draft');
+    if (!recs.length && G.decision !== 'Approved' && !['shortlisted', 'offer_preparation', 'offer_issued', 'offer_accepted', 'ready_for_onboarding'].includes(G.stage)) {
+      $('#lx-body', el).innerHTML = `<section class="card"><div class="note warn">${icon('shield')}<div><b>Needs an Approved decision to prepare the offer letter.</b><br>
+        Set <b>Decision</b> to <b>Approved</b> in Interview &amp; Office Use (the application window in Recruitment › Applications, or the green section of the full application) and save, then come back here.</div></div>
+        <div class="btn-row"><a class="btn" href="#/applications">${icon('search-user')}Applications</a></div></section>`;
+      return;
+    }
     const live = recs.find((r) => !['draft', 'cancelled', 'superseded'].includes(r.status));
     const rec = open || live || null;
     const editable = G.can_prepare && (!rec || rec.status === 'draft') && !(live && !open);
@@ -3276,7 +3294,8 @@
       if (rec?.status === 'draft' && rec.submitted_at && !rec.approved_at && G.can_approve) b.push('<button type="button" class="btn primary" data-act="approve">Approve</button>', '<button type="button" class="btn ghost" data-act="return">Send back…</button>');
       if (rec?.status === 'draft' && rec.approved_at && (G.can_prepare || G.can_approve)) b.push('<button type="button" class="btn primary" data-act="issue">Issue</button>');
       if (live && !open && G.can_prepare && !hiredNote) b.push('<button type="button" class="btn ghost" data-act="revise">New revision…</button>');
-      b.push(`<button type="button" class="btn" data-act="print">${icon('download')}Print / Save as PDF</button>`);
+      b.push(stamp() ? `<button type="button" class="btn" data-act="print" title="Prints with the draft watermark; recorded in the letter's history">${icon('download')}Print draft / PDF</button>`
+        : `<button type="button" class="btn" data-act="print">${icon('download')}Print / Save as PDF</button>`);
       return b.join('');
     };
     const hiredNote = G.stage === 'completed';
@@ -3353,7 +3372,9 @@
       const reload = () => loecPage(item, el);
       try {
         if (act === 'print') {
-          const nm = `${LOEC_PROFILE[co]?.prefix || 'MEG'}_LOEC_${String(A.name || 'Employee').replace(/[^a-zA-Z0-9_-]+/g, '_')}_${T.letterDate || ''}`;
+          const draft = !!stamp();
+          const nm = `${LOEC_PROFILE[co]?.prefix || 'MEG'}_LOEC_${String(A.name || 'Employee').replace(/[^a-zA-Z0-9_-]+/g, '_')}_${T.letterDate || ''}${draft ? ' - DRAFT' : ''}`;
+          if (draft) { try { await API.rpc('cms_loec_draft_printed', { p_application: appId, p_loec: rec?.id || null }); } catch (e) { toast(e.message, 'err'); return; } }
           docView(el, nm, [`${stamp() ? `<div class="lw-stamp">${esc(stamp())}</div>` : ''}${sheetNow()}`], () => reload());
           return;
         }

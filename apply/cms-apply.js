@@ -167,10 +167,17 @@
     var el = document.getElementById('officeNext'); if (!el) return;
     var d = (H.office || {}).decision || ''; var nx = H.next || []; var b = [];
     var btn = function (id, label, color) { return '<button type="button" class="btn-action" id="' + id + '" style="background:' + color + ';color:#fff">' + label + '</button>'; };
-    if (d === 'Approved') {
-      if (H.can_offer !== false && ['shortlisted', 'offer_preparation', 'submitted', 'under_review', 'kiv'].indexOf(H.stage) >= 0) b.push(btn('nxOffer', 'Prepare offer letter (LOEC)', '#1565c0'));
-      b.push('<a class="btn-action" style="background:#fff;border:1.5px solid #1a7340;color:#1a7340;text-decoration:none" href="../app/#/onboarding">Go to Offers &amp; Onboarding (hire)</a>');
-    } else if (d === 'Disapproved' && nx.indexOf('rejected') >= 0) b.push(btn('nxReject', 'Mark as Not selected', '#b71c1c'));
+    var grey = function (label, why) { return '<span style="display:inline-flex;flex-direction:column;gap:3px;max-width:380px"><button type="button" class="btn-action" disabled style="background:#e0e0e0;color:#777;cursor:not-allowed">' + label + '</button><small style="font-size:11px;color:#8a5a00">' + why + '</small></span>'; };
+    var offerStage = ['shortlisted', 'offer_preparation', 'offer_issued', 'offer_accepted', 'ready_for_onboarding'].indexOf(H.stage) >= 0;
+    // v2026.12.05: the offer letter button is always shown; greyed out with the reason until the decision is Approved
+    if (H.can_offer !== false) {
+      if (H.loec) b.push('<a class="btn-action" style="background:#1565c0;color:#fff;text-decoration:none" href="../app/#/loec?app=' + encodeURIComponent(appId) + '">Open offer letter (LOEC)</a>');
+      else if (H.person && H.person.employee_id) b.push(grey('Prepare offer letter (LOEC)', 'Already an employee — use HR Letters for their letters.'));
+      else if (d === 'Approved' || offerStage) b.push(btn('nxOffer', 'Prepare offer letter (LOEC)', '#1565c0'));
+      else b.push(grey('Prepare offer letter (LOEC)', 'Needs an Approved decision to prepare the offer letter — set <b>Decision</b> to <b>Approved</b> above and press <b>Save Office Use</b>.'));
+    }
+    if (d === 'Approved') b.push('<a class="btn-action" style="background:#fff;border:1.5px solid #1a7340;color:#1a7340;text-decoration:none" href="../app/#/onboarding">Go to Offers &amp; Onboarding (hire)</a>');
+    else if (d === 'Disapproved' && nx.indexOf('rejected') >= 0) b.push(btn('nxReject', 'Mark as Not selected', '#b71c1c'));
     else if (d === 'KIV' && nx.indexOf('kiv') >= 0) b.push(btn('nxKiv', 'Move to KIV', '#e65100'));
     el.innerHTML = b.length ? '<div style="background:#fff;border:1px dashed #1a7340;border-radius:6px;padding:8px 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-size:12px">Next step:</b>' + b.join('') + '</div>' : '';
     var move = function (to, label) {

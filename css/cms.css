@@ -1582,3 +1582,7 @@ table.kv th { text-align: left; width: 140px; color: var(--mute); font-weight: 6
   .sum-box { max-height: none; min-height: 0; overflow: visible; border: 0; }
   .sum-box .sum-tbl thead th, .sum-box .sum-tbl .fz1, .sum-box .sum-tbl .fz2 { position: static; box-shadow: none; }
 }
+/* v2026.12.05: the offer letter button is always shown; greyed out with the reason until the decision is Approved */
+.lx-off { display: inline-flex; flex-direction: column; gap: 3px; max-width: 360px; }
+.lx-off small { line-height: 1.35; }
+.lx-off .btn[disabled] { opacity: .55; cursor: not-allowed; }
