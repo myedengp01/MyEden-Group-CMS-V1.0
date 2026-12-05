@@ -38,7 +38,7 @@ window.CMS_MENU = [
     { route: 'dashboard', label: 'Dashboard', icon: 'home', phase: 0, desc: 'Today across MyEden Group: people, positions, applications, approvals and your tasks.' },
     { group: 'People & Employment', icon: 'users', items: [
       { route: 'people', label: 'View People', phase: 0, desc: 'Every person in the Employee Master, from applicant to former staff: employer on the contract, paying company and centre.', plan: ['Full record, salary history and documents arrive with Payroll (Phase 2)'] },
-      { route: 'people/add', label: 'Add Person', phase: 2, live: true, desc: 'Add someone who did not come through MEG-EAF V2: the person and their payroll record are created together, with the next Employee ID (or the one they already have).' },
+      { route: 'people/add', label: 'Add Person', phase: 2, live: true, desc: 'Add someone who did not come through Apply Now: the person and their payroll record are created together, with the next Employee ID (or the one they already have).' },
       { route: 'people/former', label: 'Former Staff', phase: 0, desc: 'Everyone who has left: last day and the company they worked for.' },
       { route: 'people/ids', label: 'Employee IDs', phase: 6, live: true, source: 'MyPayroll V2.0', desc: 'The Employee ID register: format, next number and who holds which ID.' },
       { route: 'people/import', label: 'Import from Workbook', phase: 6, live: true, source: 'MyPayroll V2.0', desc: 'Bring staff in from the MEG-EPPD payroll workbook.' },
@@ -48,7 +48,7 @@ window.CMS_MENU = [
       { route: 'people/notice-calculator', label: 'Notice Period Calculator', phase: 6, live: true, desc: 'Notice for a resignation or termination: company policy (4 / 6 / 12 weeks), the Employment Act minimum (4 / 6 / 8), the contract or your own figure; last day, and notice in lieu if wanted.' },
       { route: 'people/directory', label: 'Employee Directory', phase: 4, live: true, desc: 'Who is who: position, centre and department, company and who each person reports to. Phone and email, other companies, the org chart and Excel export each follow their own permission.' },
       { route: 'org', label: 'Organisation Structure', phase: 0, desc: 'Companies, centres and departments, and the positions in each.', plan: ['Myeden Group · Myeden Edu Hub · Happy Dino · Aborne Project', 'Centres: Taska Genius Eden, PJK Eden, Tadika Genius Eden, Tadika Happy Dino, HQ', 'Department codes E1–E11, E3+, HQ'] },
-      { route: 'documents', label: 'Employee Documents', phase: 5, live: true, desc: 'Contracts, IC copies, certificates, signed letters and other files per employee (shared with MEG-EAF V2): upload, replace and open.' },
+      { route: 'documents', label: 'Employee Documents', phase: 5, live: true, desc: 'Contracts, IC copies, certificates, signed letters and other files per employee: upload, replace and open.' },
     ] },
     { group: 'Recruitment', icon: 'search-user', items: [
       { route: 'jd', label: 'Job Description Manual', phase: 3, live: true, desc: 'The JD master: every position by company and department — the full job description, print, bookmarks and compare; (HR / Admin) salary bands.' },
@@ -127,7 +127,7 @@ window.CMS_MENU = [
     { route: 'admin/roles', label: 'Users, Roles & Access', icon: 'shield', phase: 0, desc: 'Who can see and do what, per module and action.' },
     { route: 'admin/companies', label: 'Companies & Settings', icon: 'building', phase: 0, desc: 'Companies, their codes and other spellings, centres and units. Letterheads, statutory numbers and holidays come later.' },
     { route: 'admin/audit', label: 'Audit Log', icon: 'list', phase: 0, desc: 'Every change, who made it and when.' },
-    { route: 'admin/sync', label: 'Sync Check', icon: 'check-circle', phase: 0, live: true, desc: 'Forms and MEG-EAF V2 running side by side with the CMS: what to look at, and how long each has been clean. Super Admin only.' },
+    { route: 'admin/sync', label: 'Sync Check', icon: 'check-circle', phase: 0, live: true, desc: 'Forms running side by side with the CMS: what to look at, and how long each has been clean. Super Admin only.' },
     { route: 'admin/export', label: 'Export All Data', icon: 'download', phase: 0, desc: 'Your own backup copy of every table (the free plan has no automatic backups).' },
     { route: 'manual', label: 'User Manual', icon: 'help', phase: 0, live: true, desc: 'How to use every part of the CMS, chapter by chapter, with pictures. English, 中文, Bahasa Melayu. Print, PDF or the Word file. HR and above; Admin can give access to others.' },
   ] },
@@ -144,7 +144,6 @@ window.CMS_COMPANIES = [
 // Where each module lives today, until it moves into the CMS.
 window.CMS_SOURCES = {
   'MyPayroll V2.0': 'https://myedengp01.github.io/MyPayroll-System-V2.0/',
-  'MEG-EAF V2': 'https://myedengp01.github.io/MEG-EAF-V2/dashboard.html',
   'MEG-FORMS': 'https://myedengp01.github.io/DB-MEG-FORMS/',
   'MEG-SCF': 'https://myedengp01.github.io/MEG-SCF/',
   'MEG-OTCF': 'https://myedengp01.github.io/MEG-OTCF/',

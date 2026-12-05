@@ -428,7 +428,6 @@
     const systems = [
       ['MyPayroll System V2.0', 'Payroll, leave, overtime, payslips, EA', 2, 'wallet', 'MyPayroll V2.0'],
       ['MEG-FORMS (SCF · OTCF · MTCF · PRFAF · TEC)', 'Claims, overtime and purchase forms', 1, 'file-check', 'MEG-FORMS'],
-      ['MEG-Employment & HR System V2', 'Applications, LOEC, JD Manual, handbook, calculators', 3, 'search-user', 'MEG-EAF V2'],
     ];
     const byEmp = d.active_by_employer || {}; const byPay = d.active_by_payer || {};
     const snap = d.snapshot;
@@ -454,7 +453,7 @@
       <div class="grid-2">
         <section class="card"><div class="card-head"><h3>${icon('building')}Group companies</h3>${canRoute('org') ? `<a href="#/org" class="link">Organisation ${icon('arrow')}</a>` : ''}</div>
           <div class="cos">${window.CMS_COMPANIES.map((c) => `<div class="co"><span class="co-logo"><img src="${esc(asset(c.logo))}" alt="${esc(c.short)} logo"></span><div><b>${esc(c.short)}</b><small>${num(byEmp[c.code] || 0)} employed · ${num(byPay[c.code] || 0)} paid</small></div></div>`).join('')}</div></section>
-        <section class="card"><div class="card-head"><h3>${icon('plug')}Integrated systems</h3><span class="tag">3 to join</span></div>
+        <section class="card"><div class="card-head"><h3>${icon('plug')}Integrated systems</h3><span class="tag">${systems.length} to join</span></div>
           <ul class="sys">${systems.map(([n, dd, ph, ic, src]) => `<li><span class="sys-ic">${icon(ic)}</span><div><b>${n}</b><small>${dd}</small></div><a class="tag src" href="${esc(window.CMS_SOURCES[src])}" target="_blank" rel="noopener">Open</a>${phaseTag(ph)}</li>`).join('')}</ul></section>
       </div>
       <div class="grid-2">
@@ -1975,7 +1974,7 @@
             <label class="search-in">${icon('search')}<input id="uq" type="search" placeholder="Name or email" value="${esc(filter.q)}" aria-label="Search logins"></label>
             <div class="seg">${[['all', 'All'], ['role', 'With a role'], ['sugg', 'Has suggestions'], ['none', 'No access'], ...(c.blocked ? [['blocked', 'Blocked']] : [])].map(([k, l]) => `<button type="button" data-show="${k}" class="${filter.show === k ? 'on' : ''}">${l} <span>${c[k]}</span></button>`).join('')}</div>
           </div>
-          <p class="muted small">${matrix.can_grant ? 'Accept a suggestion with one click, add any role, or give one person extra permissions on top of their roles. Suggestions come from MEG-EAF V2 and MEG-FORMS permissions and from the person’s JD position; nothing is granted until you accept it. Only a Super Admin gives the Super Admin role, and nobody changes their own access.' : 'Only Admin and Super Admin can grant or remove roles.'}</p>
+          <p class="muted small">${matrix.can_grant ? 'Accept a suggestion with one click, add any role, or give one person extra permissions on top of their roles. Suggestions come from the old MEG-EAF V2 and MEG-FORMS permissions and from the person’s JD position; nothing is granted until you accept it. Only a Super Admin gives the Super Admin role, and nobody changes their own access.' : 'Only Admin and Super Admin can grant or remove roles.'}</p>
           <div class="ulist">${list.map((u) => `
             <article class="urow" data-u="${esc(u.id)}">
               <div class="u-main"><span class="avatar ${u.roles.length ? '' : 'off'}">${esc(initials(u.name))}</span>
@@ -2262,9 +2261,6 @@
   }
 
   // ================================================================ RECRUITMENT & ONBOARDING (Phase 3, MEG-EAF V2 data)
-  const EAF = 'https://myedengp01.github.io/MEG-EAF-V2/';
-  const EAF_LINK = { hr: EAF + 'hr.html', jd: EAF + 'jd-manual.html', handbook: EAF + 'handbook-status.html', law: EAF + 'employment-act.html', letters: EAF + 'hr-letters.html' };
-  const eafBtn = (key, label = 'Open in MEG-EAF V2', cls = '') => `<a class="btn ${cls}" href="${esc(EAF_LINK[key])}" target="_blank" rel="noopener">${icon('plug')}${esc(label)}</a>`;
   const APP_STAGES = [
     ['submitted', 'New', 'blue'], ['under_review', 'Under review', 'blue'], ['kiv', 'KIV', 'warn'], ['shortlisted', 'Shortlisted', 'joint'],
     ['offer_preparation', 'Preparing offer', 'joint'], ['offer_issued', 'Offer issued', 'joint'], ['offer_accepted', 'Offer accepted', 'ok'],
@@ -2386,7 +2382,7 @@
           <select id="aw-to" aria-label="Move to">${H.next.map((s) => `<option value="${esc(s)}">${esc(appStageOf(s)[1])}</option>`).join('')}</select>
           <input id="aw-note" type="text" maxlength="300" placeholder="Note (optional, kept in the stage history)">
           <button type="button" class="btn primary sm" data-aw="stage">Move</button></div>
-        <p class="muted small">Same steps as MEG-EAF V2. Shortlisted sets the decision to Approved, Not selected to Disapproved, KIV to KIV.</p></section>` : ''}
+        <p class="muted small">Shortlisted sets the decision to Approved, Not selected to Disapproved, KIV to KIV.</p></section>` : ''}
       <details class="aw-sec" ${['shortlisted', 'under_review', 'kiv', 'submitted'].includes(H.stage) ? 'open' : ''}><summary><b>Interview &amp; Office Use</b></summary>
         <div class="aw-grid">
           <label class="fld"><span>Interview date &amp; time</span><input type="datetime-local" data-of="cmsInterviewAt" value="${v('cmsInterviewAt')}" ${dis}></label>
@@ -2405,7 +2401,7 @@
           <label class="fld wide"><span>Comments</span><textarea data-of="officeComments" rows="2" maxlength="2000" class="ta" ${dis}>${v('officeComments')}</textarea></label>
         </div>
         ${ed ? '<button type="button" class="btn primary sm" data-aw="office">Save Office Use</button>' : '<p class="muted small">Your role can view this but not change it.</p>'}
-        <p class="muted small">Office Use (the same record MEG-EAF V2 used). The offer letter takes its terms from its own page.</p></details>
+        <p class="muted small">Office Use (also on the full application). The offer letter takes its terms from its own page.</p></details>
       ${L && L.status !== 'draft' ? `<section class="aw-sec"><h4 class="sec-h">Signed offer letter &amp; stamp duty</h4>
         <p class="small"><code>${esc(L.document_id)}</code> · revision ${esc(L.revision)} · <b>${esc(LST[L.status] || L.status)}</b>${L.stamp_status ? ` · stamp ${esc(STAMP[L.stamp_status] || L.stamp_status)}` : ''}${L.stamp_due_date && !['stamped', 'not_required'].includes(L.stamp_status) ? ` · due ${dShort(L.stamp_due_date)}` : ''}</p>
         <div class="aw-grid">
@@ -3069,7 +3065,7 @@
         ${J ? `<label class="fld fld-2"><span>JD position <small class="muted">— fills the job title, JD reference, department and Appendix 1</small></span>
           <select data-jd><option value="">Keep as it is${T.v2JdReference ? ` (${esc(T.v2JdReference)})` : ''}</option>${jdList().map((p2) => `<option value="${esc(p2.id)}" ${String(p2.id) === String(T.v2JdId) ? 'selected' : ''}>${esc(p2.reference || '')} · ${esc(p2.title)}${p2.level ? ` · ${esc(p2.level)}` : ''}</option>`).join('')}</select></label>` : ''}
         <label class="fld"><span>Job title on the letter <small class="muted">— the approved JD position</small></span><input data-k="v2ResolvedJobTitle" value="${v('v2ResolvedJobTitle')}" placeholder="${v('approvedJobTitle')}"></label>
-        <label class="fld ro"><span>Position family (general) <small class="muted">— from MEG-EAF V2</small></span><input value="${v('approvedJobTitle')}" readonly></label>
+        <label class="fld ro"><span>Position family (general) <small class="muted">— from the application</small></span><input value="${v('approvedJobTitle')}" readonly></label>
         <label class="fld"><span>Department</span><input data-k="finalDept" value="${v('finalDept')}"></label>
         <label class="fld"><span>Commencement date</span><input type="date" data-k="finalStart" value="${v('finalStart')}"></label>
         <label class="fld"><span>Employment type</span><select data-k="v2EmploymentType">${o(LOEC_TYPES.map((x) => [x, x]), T.v2EmploymentType)}</select></label>
@@ -3113,7 +3109,7 @@
       if (rec.submitted_at) bits.push(`sent ${dShort(rec.submitted_at)}`);
       if (rec.approved_at) bits.push(`approved by ${esc(rec.approved_by || '—')} ${dShort(rec.approved_at)}`);
       if (rec.issued_at) bits.push(`issued ${dShort(rec.issued_at)}${rec.issued_by ? ` by ${esc(rec.issued_by)}` : ''}`);
-      if (rec.source === 'eaf') bits.push('made in MEG-EAF V2');
+      if (rec.source === 'eaf') bits.push('made in MEG-EAF V2 (retired)');
       return `<p class="small">${bits.join(' · ')}</p>${rec.return_note && rec.status === 'draft' ? `<p class="warn-box small"><b>Sent back:</b> ${esc(rec.return_note)}</p>` : ''}`
         + (recs.length > 1 ? `<details class="small"><summary>Earlier revisions (${recs.length - 1})</summary><ul>${recs.filter((r) => r !== rec).map((r) => `<li><code>${esc(r.document_id)}</code> · ${esc(LOEC_ST[r.status] || r.status)}${r.issued_at ? ` · issued ${dShort(r.issued_at)}` : ''}${r.return_note ? ` · ${esc(r.return_note)}` : ''}</li>`).join('')}</ul></details>` : '');
     };
@@ -3133,7 +3129,7 @@
         <div id="lx-status">${statusHtml()}</div>
         <p class="muted small">Combined Letter of Offer &amp; Contract of Employment, Version 2.0. HR / Admin prepares, an Admin or Director approves, then it is issued — with the signatory's e-signature and the company stamp if chosen. Changing a draft after it was sent or approved needs approval again. It is listed in HR Letters with every other letter; the signed copy, verification and stamp duty are recorded in the application window and show on Offers &amp; Onboarding.</p>
         <div class="btn-row" id="lx-btns">${btns()}</div><p class="form-err" id="lx-err" hidden></p></section>
-      <div class="lt-split lx-split">${editable ? `<section class="card"><div class="card-head"><h3>Offer terms</h3><span class="muted small">Saved to the application too, so MEG-EAF V2 shows the same.</span></div><div id="lx-fields">${fieldsHtml()}</div><div id="lx-check"></div></section>` : ''}
+      <div class="lt-split lx-split">${editable ? `<section class="card"><div class="card-head"><h3>Offer terms</h3><span class="muted small">Saved to the application's Office Use too.</span></div><div id="lx-fields">${fieldsHtml()}</div><div id="lx-check"></div></section>` : ''}
         <section class="card"><div class="card-head"><h3>Letter</h3>${stamp() ? `<span class="tag warn xs">${esc(stamp())}</span>` : ''}</div><div class="lt-prev lx-prev" id="lx-prev"></div></section></div>`;
     const err = (m) => { const e = $('#lx-err', el); e.textContent = m || ''; e.hidden = !m; };
     const drawPrev = () => {
@@ -3342,17 +3338,9 @@
 
   // ---------------------------------------------------------------- 3.3 + 3.4 offers & onboarding, hire
   // Super Admin: where offer letters (LOEC) are made (PRI-017, v2026.11.07)
-  async function loecModeBox(box) {
+  async function loecModeBox(box) {   // v2026.12.05: MEG-EAF V2 retired, offer letters are made in the CMS only (no switch back)
     if (!box || !isSuper()) return;
-    let v; try { v = (await API.rpc('cms_setting_get', { p_key: 'loec_builder' })) || {}; } catch (e) { return; }
-    const cmsOnly = v.mode === 'cms';
-    box.innerHTML = `<p class="small ${cmsOnly ? 'muted' : 'warn-box'}">${icon('lock')}Offer letters are made <b>${cmsOnly ? 'in the CMS only' : 'in the CMS and in MEG-EAF V2'}</b>. ${cmsOnly ? 'MEG-EAF V2 shows a notice and a link here, and cannot create new offer letters.' : ''}
-      <button type="button" class="btn sm ghost" data-lm>${cmsOnly ? 'Allow MEG-EAF V2 again' : 'CMS only'}</button></p>`;
-    $('[data-lm]', box).onclick = async () => {
-      if (!(await confirmBox('Where offer letters are made', cmsOnly ? 'MEG-EAF V2 will be able to create and issue offer letters again.' : 'Only the CMS will create and issue offer letters; MEG-EAF V2 shows a link here.', 'Change', false,
-        async () => { await API.rpc('cms_setting_set', { p_key: 'loec_builder', p_value: { ...v, mode: cmsOnly ? 'both' : 'cms' } }); }))) return;
-      loecModeBox(box);
-    };
+    box.innerHTML = `<p class="small muted">${icon('lock')}Offer letters are made <b>in the CMS only</b>. MEG-EAF V2 was retired on 5 Dec 2026; its pages point here and the database refuses offer letters made anywhere else.</p>`;
   }
   async function onboardingPage(item, el) {
     el.innerHTML = `${pageHead(item, canRoute('applications') ? `<a class="btn sm ghost" href="#/applications">${icon('search-user')}Applications</a>` : '')}<div id="on-body">${loading()}</div>`;
@@ -6073,7 +6061,7 @@
               ${C.can_pay ? `<td class="num">${r.salary ? `${m2(r.salary.amount)}${r.salary.basis === 'hourly' ? ' /h' : ''}` : '—'}</td><td>${pl ? `<span class="tag ${pl.cls} xs">${esc(pl.txt)}</span>` : '—'}</td><td class="num nowrap">${pos ? capTxt(pos) : '—'}</td>` : ''}
               <td>${nx ? `${esc(nx.level)} · ${esc(nx.title)}${C.can_pay && levelCap(nx) != null ? `<small class="sub">cap ${money(levelCap(nx))}</small>` : ''}` : pos ? '<span class="muted small">top of this ladder</span>' : '—'}</td></tr>`; }).join('')
           || '<tr><td colspan="7"><div class="empty small"><p>No one here</p></div></td></tr>'}</tbody></table></div>
-          <p class="muted small">Level and next level come from the JD Manual (MEG-EAF V2). The cap is the top of the level's highest band: the MyEden cap where HR has set one, otherwise the JD (market) range. Click a person for their timeline and to change their JD position.</p>`;
+          <p class="muted small">Level and next level come from the JD Manual. The cap is the top of the level's highest band: the MyEden cap where HR has set one, otherwise the JD (market) range. Click a person for their timeline and to change their JD position.</p>`;
         $$('[data-p]', box).forEach((r) => r.addEventListener('click', () => personWindow(r.dataset.p)));
       } else if (f.tab === 'unplaced') {
         const list = ppl.filter((r) => !r.position_id);
@@ -7790,7 +7778,7 @@
             <td class="nowrap"><button type="button" class="btn sm ghost" data-open="${esc(d.path)}">${icon('eye')}Open</button>${D.can_edit && d.current ? ` <button type="button" class="btn sm ghost" data-rep="${esc(d.id)}">Replace…</button> <button type="button" class="btn sm ghost" data-rm="${esc(d.id)}">Remove…</button>` : ''}</td></tr>`).join('')
           || '<tr><td colspan="6"><div class="empty small"><p>No documents</p></div></td></tr>'}</tbody></table></div>
         ${lets.length ? `<h4 class="sec-h">HR letters issued from the CMS</h4><div class="table-wrap"><table class="data compact"><tbody>${lets.map((l) => `<tr><td><b>${esc(l.name)}</b></td><td>${esc(l.title || l.template)}</td><td class="nowrap">${dShort(l.issued_at)}</td><td><a class="btn sm ghost" href="#/letters?open=${esc(l.id)}">Open</a></td></tr>`).join('')}</tbody></table></div>` : ''}
-        <p class="muted small">Files are kept in the employee documents store shared with MEG-EAF V2. Replacing keeps the older copy (tick "Include replaced copies" to see it); removing needs a reason and is logged.</p></section>`;
+        <p class="muted small">Files are kept in the employee documents store. Replacing keeps the older copy (tick "Include replaced copies" to see it); removing needs a reason and is logged.</p></section>`;
       $('#dq', el).addEventListener('input', (e) => { f.q = e.target.value; draw(); const i = $('#dq', el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); });
       $('#dty', el).addEventListener('change', (e) => { f.type = e.target.value; draw(); });
       $('#dold', el).addEventListener('change', (e) => { f.old = e.target.checked; draw(); });
@@ -10258,8 +10246,8 @@
           ['Allowances', D.pay.allowances.length ? D.pay.allowances.map((a) => `${esc(a.name || 'Allowance')} RM ${m2(a.amount)}`).join('<br>') : v('')]])}</section>` : ''}
         ${D.leave_taken ? `<section class="card">${secHead(`Leave taken ${new Date().getFullYear()}`)}${Object.keys(lt).length ? kv(Object.entries(lt).map(([k, n]) => [({ AL: 'Annual', SL: 'Sick', HPL: 'Hospitalisation', RL: 'Replacement', UPL: 'Unpaid', CPL: 'Compassionate', MTL: 'Maternity', PTL: 'Paternity' })[k] || k, `${n} day${Number(n) === 1 ? '' : 's'}`])) : '<p class="muted small">None this year.</p>'}</section>` : ''}
         ${D.application ? `<section class="card">${secHead('Application')}${kv([['Applied for', v(D.application.position)], ['Submitted', dShort(D.application.submitted_at)], ['Stage', v(String(D.application.stage || '').replace(/_/g, ' '))]])}
-          <p class="small muted">Details, photo and IC images come from this MEG-EAF V2 application unless changed in the CMS.</p></section>`
-          : '<section class="card"><p class="muted small">No MEG-EAF V2 application is linked (staff from the payroll workbook). Personal details, photo and IC images are added here.</p></section>'}
+          <p class="small muted">Details, photo and IC images come from this application (Apply Now) unless changed in the CMS.</p></section>`
+          : '<section class="card"><p class="muted small">No application is linked (staff from the payroll workbook). Personal details, photo and IC images are added here.</p></section>'}
       </div>`;
     }
     function personal() {
@@ -10527,7 +10515,7 @@
       };
       const ok = await modal({ title: `${{ personal: 'Personal details', family: 'Family & emergency contact', background: 'Background' }[what]} · ${H.name}`, wide: true, ok: 'Save',
         body: `${bodies[what]}<label class="fld"><span>Reason / note (optional)</span><input name="note" maxlength="200"></label>
-          <p class="small muted">Saved in the CMS and logged; the MEG-EAF V2 application is not changed. Clearing a field shows the application or payroll value again.</p>`,
+          <p class="small muted">Saved in the CMS and logged; the application is not changed. Clearing a field shows the application or payroll value again.</p>`,
         onOpen: (box) => {
           box.addEventListener('click', (e) => { const add = e.target.closest('[data-add]'); const del = e.target.closest('[data-del]');
             if (add) { const wrap = $(`[data-rows="${add.dataset.add}"]`, box); const first = $('.pf-row', wrap); const n = first.cloneNode(true); $$('input', n).forEach((i) => { i.value = ''; }); wrap.append(n); }
@@ -10620,7 +10608,7 @@
     const pay0 = P.companies.find((c) => c.code === 'MEG') || P.companies[0] || {};
     const nat = P.nationalities?.length ? P.nationalities.map((x) => [x.code, x.label]) : [['MALAYSIAN', 'Malaysian'], ['NON-MALAYSIAN', 'Non-Malaysian']];
     box.innerHTML = `<form id="ap-f" class="card ap-form" novalidate>
-        <p class="muted small">Creates the person in the Employee Master and their payroll record together, with the next Employee ID. For an applicant from MEG-EAF V2 use <a href="#/onboarding">Offers &amp; Onboarding</a>; for someone coming back use Rehire in <a href="#/people/former">Former Staff</a>.</p>
+        <p class="muted small">Creates the person in the Employee Master and their payroll record together, with the next Employee ID. For an applicant from Apply Now use <a href="#/onboarding">Offers &amp; Onboarding</a>; for someone coming back use Rehire in <a href="#/people/former">Former Staff</a>.</p>
         <h3 class="sec-h">Person</h3>
         <div class="fld-2">
           <label class="fld fld-2"><span>Full name (as on NRIC)</span><input name="name" required autocomplete="off"></label>
@@ -10698,7 +10686,7 @@
     box.innerHTML = `
       <section class="card"><div class="sy-top">
         <div><b>${last ? `Last check ${dtShort(last.run_at)}` : 'Not checked yet'}</b>${last ? ` <span class="muted">· ${esc(last.by)} · ${last.issues ? `${last.issues} thing${last.issues === 1 ? '' : 's'} to look at` : 'nothing to fix'}</span>` : ''}
-          <p class="muted small">The forms and MEG-EAF V2 write to the same database the CMS reads, so nothing is copied. This check looks for anything that would make a record look different or go missing in the CMS. It runs every night at 11.30 pm and when you click the button; you decide when a form is stable enough to move staff to the CMS.</p></div>
+          <p class="muted small">The forms write to the same database the CMS reads, so nothing is copied. This check looks for anything that would make a record look different or go missing in the CMS. It runs every night at 11.30 pm and when you click the button; you decide when a form is stable enough to move staff to the CMS.</p></div>
         <button type="button" class="btn primary" id="sy-run">${icon('check-circle')}Run check now</button></div></section>
       <section class="card"><div class="table-wrap"><table class="data sy-t"><thead><tr><th>Form / system</th><th class="num">Records</th><th class="num">Last 30 days</th><th>Statuses</th><th>To look at</th><th>Stable?</th></tr></thead><tbody>
         ${res.map((r) => `<tr class="${r.clean ? '' : 'flag'}"><td><b>${esc(r.label)}</b></td><td class="num">${num(r.total)}</td><td class="num">${num(r.last30)}</td>
@@ -10970,7 +10958,7 @@
     <span class="ring">${icon(ic, 'ring-ic')}<input type="${type}" name="${name}" autocomplete="${ac}" value="${esc(value)}" ${ph ? `placeholder="${esc(ph)}"` : ''} required>${type === 'password' ? `<button type="button" class="eye" data-eye aria-label="Show password" aria-pressed="false">${icon('eye')}</button>` : ''}</span></label>`;
 
   function loginScreen(msg) {
-    authShell('Welcome back', 'Sign in with your MEG-EAF V2 / MEG-FORMS account.', `<form class="auth-form" id="login" novalidate>
+    authShell('Welcome back', 'Sign in with your MyEden Group account.', `<form class="auth-form" id="login" novalidate>
         ${ringField('Email', 'email', 'email', 'username', 'mail', '', 'name@myeden.com.my')}
         ${ringField('Password', 'password', 'password', 'current-password', 'lock')}
         <div class="auth-row"><button type="button" class="lnk" id="forgot">Forgot password?</button></div>
