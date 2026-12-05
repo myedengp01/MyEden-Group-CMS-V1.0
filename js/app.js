@@ -10467,16 +10467,33 @@
     // ---- bank and statutory numbers (payroll record), from the Pay tab
     async function editPrivateNumbers() {
       let X; try { X = await API.rpc('cms_person_private_get', { p_person: pid }); } catch (e) { toast(API.friendly ? API.friendly(e) : e.message, 'err'); return; }
-      const optB = `<option value="">Not set</option>${(X.banks || []).map((b) => `<option value="${esc(b.code)}" ${b.code === X.bank_code ? 'selected' : ''}>${esc(b.label)}</option>`).join('')}`;
+      const banksAZ = () => (X.banks || []).slice().sort((a, b) => String(a.label).localeCompare(String(b.label), 'en', { sensitivity: 'base' }));   // A–Z (v2026.12.05)
+      const optB = `<option value="">Not set</option>${banksAZ().map((b) => `<option value="${esc(b.code)}" ${b.code === X.bank_code ? 'selected' : ''}>${esc(b.label)}</option>`).join('')}<option value="__new">＋ Add new bank…</option>`;
       const ok = await modal({ title: `Bank & statutory numbers · ${H.name}`, ok: 'Save',
         body: `<div class="fld-2">
           ${X.can_bank ? `<label class="fld"><span>Bank</span><select name="bank">${optB}</select></label>
-          <label class="fld"><span>Account no. <small class="muted">— digits only</small></span><input name="acc" inputmode="numeric" autocomplete="off" value="${esc(X.bank_account_no || '')}"></label>` : ''}
+          <label class="fld"><span>Account no. <small class="muted">— digits only</small></span><input name="acc" inputmode="numeric" autocomplete="off" value="${esc(X.bank_account_no || '')}"></label>
+          <div class="fld fld-2" data-newbank hidden><span>New bank name</span><div style="display:flex;gap:8px"><input name="newbank" maxlength="60" autocomplete="off" placeholder="e.g. Alliance Bank" style="flex:1">
+            <button type="button" class="btn sm primary" data-addbank>${icon('plus')}Add to list</button><button type="button" class="btn sm ghost" data-nobank>Cancel</button></div>
+            <small class="muted">Added to the bank list for everyone (Payroll Settings › Pick-lists › Banks), then chosen here.</small></div>` : ''}
           ${X.can_ic ? `<label class="fld"><span>EPF no.</span><input name="epf" inputmode="numeric" autocomplete="off" value="${esc(X.epf_no || '')}"></label>
           <label class="fld"><span>SOCSO no. <small class="muted">— blank = IC number</small></span><input name="socso" autocomplete="off" value="${esc(X.socso_no || '')}" placeholder="${esc(X.socso_from_nric || '')}"></label>
           <label class="fld"><span>Income tax no.</span><input name="tax" autocomplete="off" value="${esc(X.tax_no || '')}" placeholder="e.g. IG12345678090"></label>` : ''}</div>
           <p class="small muted">Used on payslips, the bank payment list, EPF / SOCSO / EIS / PCB lists and the EA form. ${!X.can_bank ? 'Bank details need “See bank”. ' : ''}${!X.can_ic ? 'EPF, SOCSO and tax numbers need “See IC”. ' : ''}Every change is kept in the audit log.</p>`,
+        onOpen: (w) => { const f = $('form', w); if (!X.can_bank) return; let prev = f.bank.value; const nb = $('[data-newbank]', f);
+          f.bank.addEventListener('change', () => { if (f.bank.value === '__new') { nb.hidden = false; f.newbank.focus(); } else { prev = f.bank.value; nb.hidden = true; } });
+          $('[data-nobank]', f).addEventListener('click', () => { f.bank.value = prev; nb.hidden = true; });
+          const add = async () => { const name = f.newbank.value.trim(); if (!name) { f.newbank.focus(); return; }
+            try { const r = await API.rpc('cms_bank_add', { p_label: name });
+              if (!X.banks.some((b) => b.code === r.code)) X.banks.push({ code: r.code, label: r.label });
+              f.bank.innerHTML = `<option value="">Not set</option>${banksAZ().map((b) => `<option value="${esc(b.code)}">${esc(b.label)}</option>`).join('')}<option value="__new">＋ Add new bank…</option>`;
+              f.bank.value = r.code; prev = r.code; nb.hidden = true; f.newbank.value = '';
+              toast(r.existed ? `${r.label} is already in the list — chosen` : `${r.label} added to the bank list`);
+            } catch (e) { toast(API.friendly ? API.friendly(e) : e.message, 'err'); } };
+          $('[data-addbank]', f).addEventListener('click', add);
+          f.newbank.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }); },
         onOk: async (f) => { const p = {};
+          if (X.can_bank && f.bank.value === '__new') throw new Error('Add the new bank first (Add to list), or choose one from the list.');
           if (X.can_bank) Object.assign(p, { bank_code: f.bank.value, bank_account_no: f.acc.value });
           if (X.can_ic) Object.assign(p, { epf_no: f.epf.value, socso_no: f.socso.value, tax_no: f.tax.value });
           const r = await API.rpc('cms_person_private_save', { p_person: pid, p }); X.changed = r.changed || []; } });

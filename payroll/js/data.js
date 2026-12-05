@@ -42,7 +42,8 @@ export async function loadRef(sb) {
   const lk = {};
   for (const l of lookups) (lk[l.category] ||= []).push(l);
   const label = (cat, code) => (lk[cat] || []).find((l) => l.code === code)?.label || code || '';
-  const options = (cat, current) => (lk[cat] || []).filter((l) => l.is_active || l.code === current).map((l) => [l.code, l.label]);
+  const options = (cat, current) => { const o = (lk[cat] || []).filter((l) => l.is_active || l.code === current).map((l) => [l.code, l.label]);
+    return cat === 'bank' ? o.sort((x, y) => String(x[1]).localeCompare(String(y[1]), 'en', { sensitivity: 'base' })) : o; };   // banks A–Z (CLC 5 Dec 2026)
   const confMeta = Object.fromEntries((lk.confirmation_status || []).map((l) => [l.code, { label: l.label, is_active_employment: l.meta?.is_active_employment !== false }]));
   return {
     companies: companies.data, departments: departments.data, jobTitles, lookups, lk, paymentTypes: paymentTypes.data,
