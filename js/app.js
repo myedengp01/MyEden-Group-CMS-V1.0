@@ -157,14 +157,23 @@
       return `<a href="#/${it.route}" class="nav-link ${sub ? 'sub' : ''} ${active ? 'active' : ''}" data-route="${it.route}" title="${esc(it.label)}">
         ${sub ? '<span class="dot"></span>' : icon(it.icon)}<span class="txt">${esc(it.label)}</span>${it.badge ? `<span class="badge">${esc(it.badge)}</span>` : ''}${live && !it.badge ? '<span class="live-dot" title="Live"></span>' : ''}</a>`;
     };
-    const sections = visibleMenu().map((sec) => `<div class="nav-section"><div class="nav-title">${esc(sec.section)}</div>${sec.items.map((it) => {
+    // v2026.12.05: My Self-service folds away (closed by default; opens by itself on one of its pages; remembered per device)
+    const vm = visibleMenu();
+    const selfOnly = vm.length === 1;
+    const secHasActive = (sec) => sec.items.some((it) => it.route === state.route || (it.items || []).some((x) => x.route === state.route));
+    const foldable = (sec) => /^my self-service$/i.test(sec.section) && !selfOnly && !state.collapsed;
+    const secCount = (sec) => sec.items.reduce((n, it) => n + (it.group ? it.items.length : 1), 0);
+    const sections = vm.map((sec) => { const fold = foldable(sec); const shut = fold && store.get('selfNav', 'shut') !== 'open' && !secHasActive(sec);
+      return `<div class="nav-section ${fold ? 'foldable' : ''} ${shut ? 'shut' : ''}">${fold
+        ? `<button type="button" class="nav-title nav-fold" aria-expanded="${!shut}" title="${shut ? 'Show' : 'Hide'} ${esc(sec.section)}">${esc(sec.section)} <span class="nav-count">${secCount(sec)}</span>${icon('chevron', 'chev')}</button>`
+        : `<div class="nav-title">${esc(sec.section)}</div>`}<div class="nav-sec-items">${sec.items.map((it) => {
       if (!it.group) return link(it);
       const open = state.open.has(it.group) && !state.collapsed;
       const hasActive = it.items.some((s) => s.route === state.route);
       return `<div class="nav-group ${open ? 'open' : ''} ${hasActive ? 'has-active' : ''}" data-group="${esc(it.group)}">
         <button type="button" class="nav-link group-btn" aria-expanded="${open}" title="${esc(it.group)}">${icon(it.icon)}<span class="txt">${esc(it.group)}</span>${it.badge ? `<span class="badge ok">${esc(it.badge)}</span>` : ''}${icon('chevron', 'chev')}</button>
         <div class="nav-sub"><div class="nav-sub-inner">${it.items.map((s) => link(s, true)).join('')}</div></div></div>`;
-    }).join('')}</div>`).join('');
+    }).join('')}</div></div>`; }).join('');
     return `
       <div class="brand">${logo3d()}<div class="brand-txt"><b>MyEden Group</b><span>CMS V1.0</span><small>One Group · One Platform</small></div></div>
       <nav class="nav" aria-label="Main">${sections}</nav>
@@ -270,6 +279,10 @@
       if (state.collapsed) { setCollapsed(false); state.open.add(g); }
       else if (state.open.has(g)) state.open.delete(g); else state.open.add(g);
       store.set('openGroups', [...state.open]); drawSidebar();
+    }));
+    sb.querySelectorAll('.nav-fold').forEach((b) => b.addEventListener('click', () => {
+      const shut = b.parentElement.classList.contains('shut');
+      store.set('selfNav', shut ? 'open' : 'shut'); b.parentElement.classList.toggle('shut', !shut); b.setAttribute('aria-expanded', String(shut));
     }));
     sb.querySelector('.collapse-btn').addEventListener('click', () => setCollapsed(!state.collapsed));
     sb.querySelectorAll('.nav-link[data-route]').forEach((a) => a.addEventListener('click', () => document.querySelector('.app').classList.remove('drawer')));
@@ -6921,6 +6934,14 @@
   const rwTag = (map, s) => { const [t, l] = map[s] || ['', s]; return `<span class="tag ${t} xs">${esc(l)}</span>`; };
   const rwRange = (a, n) => { const s = new Date(a); const e = new Date(s.getFullYear(), s.getMonth() + n - 1, 1); return `${rwMonth(s)} – ${rwMonth(e)}`; };
   const rwMonthsCells = (list) => `<div class="rw-months">${(list || []).map((m) => `<span class="rw-m ${m.reasons.length ? 'bad' : 'ok'}" title="${esc(m.reasons.join('; ') || 'Clean')}">${esc(rwMonth(m.month))}<b>${m.reasons.length ? '✗' : '✓'}</b></span>`).join('')}</div>`;
+  // v2026.12.05: reward schemes open / closed with an announcement
+  const RW_SCHEMES = [['att', 'Full Attendance reward'], ['ref', 'Referral incentive'], ['awards', 'Awards (nominations)']];
+  const rwSchemeBox = (sc) => { if (!sc) return '';
+    const st = !sc.open ? `<div class="warn-box">${icon('lock')}<div><b>Closed for now</b>${sc.reopen_on ? ` · opens again on <b>${dShort(sc.reopen_on)}</b>` : ''}. Applications already sent carry on as normal.</div></div>`
+      : sc.closing ? `<div class="warn-box">${icon('clock')}<div><b>Closing:</b> the last day to apply is <b>${dShort(sc.closing)}</b>${sc.reopen_on ? ` (opens again on ${dShort(sc.reopen_on)})` : ''}.</div></div>` : '';
+    const an = sc.announcement ? `<div class="rw-ann">${icon('bell')}<div>${esc(sc.announcement).replace(/\n/g, '<br>')}</div></div>` : '';
+    return st + an; };
+  const rwClosedTag = (sc) => (sc && !sc.open ? ' <span class="tag xs">Closed</span>' : '');
   // v2026.12.03: Full Attendance T&C and block helpers
   const rwTc = (tc) => `<div class="rw-tc small">${String(tc?.text || '').split(/\n+/).filter(Boolean).map((l) => `<p>${esc(l)}</p>`).join('')}</div>`;
   const rwTcLink = (tc) => (tc?.text ? `<a href="#" data-tc>Terms &amp; Conditions${tc.version ? ` (v${tc.version})` : ''}</a>` : '');
@@ -6929,13 +6950,14 @@
 
   async function meRewardsPage(item, el) {
     el.innerHTML = `${pageHead(item)}<div id="mr-body">${loading()}</div>`;
-    let D, W = null; const load = async () => { D = await API.rpc('cms_rw_my_rewards'); try { W = await API.rpc('cms_rw_my_awards'); } catch (e) { W = null; } };
+    let D, W = null, SC = null; const load = async () => { D = await API.rpc('cms_rw_my_rewards'); try { W = await API.rpc('cms_rw_my_awards'); } catch (e) { W = null; } try { SC = await API.rpc('cms_rw_schemes_get'); } catch (e) { SC = null; } };
     try { await load(); } catch (e) { $('#mr-body', el).innerHTML = errorCard(e.message); wireRetry(el); return; }
     const reload = async () => { try { await load(); } catch (e) { toast(e.message, 'err'); } draw(); };
     const draw = () => {
       const A = D.att; const R = D.ref; const ms = (R.milestones || []);
       $('#mr-body', el).innerHTML = `
-        <section class="card"><div class="card-head"><h3>Full Attendance reward</h3>${A.eligible.ok && (A.options || []).length ? '<button type="button" class="btn sm primary" data-apply>Apply…</button>' : ''}</div>
+        <section class="card"><div class="card-head"><h3>Full Attendance reward${rwClosedTag(SC?.att)}</h3>${A.eligible.ok && (A.options || []).length && SC?.att?.open !== false ? '<button type="button" class="btn sm primary" data-apply>Apply…</button>' : ''}</div>
+          ${rwSchemeBox(SC?.att)}
           <p class="small muted">${A.months} months in a row with no leave at all, no late arrival or early leave, and every monthly meeting and training attended. Apply after the months have ended; HR checks it and Admin or a Director approves. After a block, the next one starts fresh.${A.amount ? ` Reward: RM ${m2(A.amount)}.` : ''}</p>
           <p class="small">${A.amount_per_month ? `<b>RM ${m2(A.amount_per_month)} a month</b> (RM ${m2(A.block_amount)} for ${A.months} months). ` : ''}Apply by the end of the month after the last month${A.apply_within > 1 ? ` (+${A.apply_within - 1})` : ''}; a block not applied for in time is forfeited. ${rwTcLink(A.tc)}</p>
           ${A.eligible.ok ? '' : `<div class="warn-box">${icon('clock')}<div>Not in the scheme now: ${esc(A.eligible.reasons.join('; '))}.</div></div>`}
@@ -6946,13 +6968,15 @@
           ${A.claims.length ? `<div class="table-wrap"><table class="data compact"><thead><tr><th>Months</th><th>Your 3 words</th><th>Status</th><th></th></tr></thead><tbody>${A.claims.map((c) => `<tr><td class="nowrap">${rwRange(c.start_month, c.months)}${c.late ? ' <span class="tag warn xs">late · by HR</span>' : ''}</td><td>${esc(c.words || '')}</td>
             <td>${rwTag(RW_ATT, c.status)}${c.status === 'approved' ? `<small class="sub">RM ${m2(c.amount)} · ${rwMonth(c.pay_month)} payroll</small>` : ''}${c.check_note || c.decide_note ? `<small class="sub">${esc(c.decide_note || c.check_note)}</small>` : ''}</td>
             <td>${c.status === 'submitted' ? `<button type="button" class="btn sm ghost" data-wd="${esc(c.id)}">Withdraw</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}</section>
-        <section class="card"><div class="card-head"><h3>Referral incentive</h3><button type="button" class="btn sm primary" data-refer>Refer someone…</button></div>
+        <section class="card"><div class="card-head"><h3>Referral incentive${rwClosedTag(SC?.ref)}</h3>${SC?.ref?.open !== false ? '<button type="button" class="btn sm primary" data-refer>Refer someone…</button>' : ''}</div>
+          ${rwSchemeBox(SC?.ref)}
           <p class="small muted">Refer someone for a job here. If they are hired, you receive the incentive at the end of their ${ms.map((m) => `${m.month}${m.month === 1 ? 'st' : m.month === 2 ? 'nd' : m.month === 3 ? 'rd' : 'th'}`).join(', ')} month${ms.some((m) => m.amount) ? ` (${ms.map((m) => (m.amount ? `RM ${m2(m.amount)}` : '—')).join(' / ')})` : ''}, while you both still work here${''}. You can refer from your first day; payment waits until you are confirmed.</p>
           ${R.list.length ? R.list.map((r) => `<div class="me-item"><div><b>${esc(r.new_hire || r.candidate_name || '')}</b> ${rwTag(RW_REF, r.status)}<small class="sub">${esc(r.position || r.new_hire_position || '')}${r.new_hire_start ? ` · started ${dShort(r.new_hire_start)}` : ''} · referred ${dShort(r.created_at)}${r.decide_note || r.end_reason ? ` · ${esc(r.decide_note || r.end_reason)}` : ''}</small>${rwPays(r)}</div></div>`).join('')
             : '<div class="empty small"><p>No referrals yet</p></div>'}</section>
-        ${W ? `<section class="card"><div class="card-head"><h3>Awards</h3></div>
+        ${W ? `<section class="card"><div class="card-head"><h3>Awards${rwClosedTag(SC?.awards)}</h3></div>
+          ${rwSchemeBox(SC?.awards)}
           ${W.rounds.length ? W.rounds.map((r) => `<div class="me-item"><div><b>${esc(r.award)} · ${esc(r.label)}</b><small class="sub">${dShort(r.from)} – ${dShort(r.to)} · nominate by ${dShort(r.until)}${(r.mine || []).length ? ` · you nominated ${esc(r.mine.map((m) => m.name).join(', '))}` : ''}</small>
-              <ul class="small">${(r.criteria || []).map((c) => `<li>${esc(c)}</li>`).join('')}</ul></div><button type="button" class="btn sm primary" data-nom="${esc(r.id)}">Nominate…</button></div>`).join('') : '<p class="small muted">No award open for nominations now.</p>'}
+              <ul class="small">${(r.criteria || []).map((c) => `<li>${esc(c)}</li>`).join('')}</ul></div>${SC?.awards?.open !== false ? `<button type="button" class="btn sm primary" data-nom="${esc(r.id)}">Nominate…</button>` : ''}</div>`).join('') : '<p class="small muted">No award open for nominations now.</p>'}
           ${W.awards.length ? `<h4 class="sec-h">${icon('sparkle')} My awards</h4>${W.awards.map((x) => `<div class="me-item"><div><b>${esc(x.award)}</b> · ${esc(x.label)}<small class="sub">${esc((x.prizes || []).join(', '))}${x.amount ? ` · RM ${m2(x.amount)}${x.pay_month ? ` in the ${rwMonth(x.pay_month)} payroll` : ''}` : ''}</small></div></div>`).join('')}` : ''}</section>` : ''}`;
       $$('[data-tc]', el).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); rwOpenTc(A.tc); }));
       $('[data-apply]', el)?.addEventListener('click', async () => {
@@ -6980,7 +7004,7 @@
           onOk: (fm) => API.rpc('cms_rw_nominate', { p_round: r.id, p_person: fm.p.value, p_reason: fm.w.value }) });
         if (ok) { toast('Nomination sent'); reload(); }
       }));
-      $('[data-refer]', el).addEventListener('click', async () => {
+      $('[data-refer]', el)?.addEventListener('click', async () => {
         const ok = await modal({ title: 'Refer someone', ok: 'Send to HR',
           body: `<div class="grid-2 tight"><label class="fld fld-2"><span>Full name</span><input name="n" required></label><label class="fld"><span>Phone or email</span><input name="c" required></label>
             <label class="fld"><span>Position</span><input name="p"></label><label class="fld fld-2"><span>Note (optional)</span><textarea name="o" rows="2"></textarea></label></div>
@@ -7004,7 +7028,8 @@
   // management tabs (inside the Reward System page)
   function rwIncTabs(ctx) {
     const { el, reloadAll } = ctx; let I = null; const f = { as: 'open', rs: 'open' };
-    const load = async () => { I = (await API.rpc('cms_rw_inc_admin')) || { settings: { att: { months: 3, checks: [] }, ref: { milestones: [] } }, att: [], ref: [], hires: [], can_edit: false, can_boss: false }; };
+    const load = async () => { I = (await API.rpc('cms_rw_inc_admin')) || { settings: { att: { months: 3, checks: [] }, ref: { milestones: [] } }, att: [], ref: [], hires: [], can_edit: false, can_boss: false };
+      try { I.schemes = await API.rpc('cms_rw_schemes_get'); } catch (e) { I.schemes = null; } };
     const ask = (title, label, ok = 'Save', danger = false) => new Promise((res) => { let v = null; modal({ title, ok, danger, body: `<label class="fld"><span>${esc(label)}</span><textarea name="r" rows="3" required></textarea></label>`, onOk: (fm) => { if (fm.r.value.trim().length < 3) throw new Error('Give the reason.'); v = fm.r.value.trim(); } }).then((x) => res(x ? v : null)); });
     const att = () => {
       const list = I.att.filter((c) => f.as === 'all' || (f.as === 'open' ? ['submitted', 'checked'].includes(c.status) : c.status === f.as));
@@ -7032,8 +7057,19 @@
             ${I.can_edit && ['submitted', 'linked', 'approved'].includes(r.status) ? `<button type="button" class="btn sm ghost" data-rend="${esc(r.id)}">End…</button>` : ''}</td></tr>`).join('')
           || '<tr><td colspan="5"><div class="empty small"><p>None</p></div></td></tr>'}</tbody></table></div></section>`;
     };
+    const eom = (d) => { const x = new Date(`${d}T00:00:00`); const e = new Date(x.getFullYear(), x.getMonth() + 1, 0); return `${e.getFullYear()}-${String(e.getMonth() + 1).padStart(2, '0')}-${String(e.getDate()).padStart(2, '0')}`; };
+    const schemesCard = () => { const SC = I.schemes; if (!SC) return ''; const dis = SC.can_edit ? '' : 'disabled';
+      const today = I.today || new Date().toISOString().slice(0, 10);
+      return `<section class="card" id="rw-schemes"><div class="card-head"><h3>Schemes: open / closed</h3><span class="muted small">Close a scheme for a while: staff can still apply until the last day you set (normally the end of a month); applications already sent carry on as normal. The announcement shows on the scheme's card in My Rewards.${SC.updated_by_name ? ` Last changed by ${esc(SC.updated_by_name)} ${dShort(SC.updated_at)}.` : ''}</span></div>
+        <form id="rw-sch-set"><div class="table-wrap"><table class="data"><thead><tr><th>Scheme</th><th>Status</th><th>Last day to apply</th><th>Reopen on (optional)</th><th>Announcement</th></tr></thead><tbody>
+        ${RW_SCHEMES.map(([k, l]) => { const sc = SC[k] || {}; return `<tr data-k="${k}"><td><b>${esc(l)}</b><small class="sub">${sc.open ? (sc.closing ? `<span class="tag warn xs">Closing ${dShort(sc.closing)}</span>` : '<span class="tag ok xs">Open</span>') : `<span class="tag xs">Closed</span>${sc.reopen_on ? ` until ${dShort(sc.reopen_on)}` : ''}`}</small></td>
+          <td><select name="${k}_st" ${dis}><option value="open" ${!sc.close_after ? 'selected' : ''}>Open</option><option value="close" ${sc.close_after ? 'selected' : ''}>Close</option></select></td>
+          <td><input type="date" name="${k}_ca" value="${esc(sc.close_after || '')}" ${dis}><small class="sub"><a href="#" data-eom="${k}">End of this month</a> · <a href="#" data-now="${k}">Today</a></small></td>
+          <td><input type="date" name="${k}_ro" value="${esc(sc.reopen_on || '')}" ${dis}></td>
+          <td><textarea name="${k}_an" rows="2" maxlength="1000" placeholder="e.g. Closed for review until January" ${dis}>${esc(sc.announcement || '')}</textarea></td></tr>`; }).join('')}
+        </tbody></table></div>${SC.can_edit ? '<div class="form-actions"><button class="btn primary sm">Save schemes</button></div>' : '<p class="muted small">Only people with <b>Manage reward schemes</b> (Admin by default; Admin › Roles) can change this.</p>'}</form></section>`; };
     const settings = () => { const S = I.settings; const dis = I.can_boss ? '' : 'disabled';
-      return `<section class="card"><div class="card-head"><h3>Full Attendance &amp; Referral</h3></div><form id="rw-inc-set">
+      return `${schemesCard()}<section class="card"><div class="card-head"><h3>Full Attendance &amp; Referral</h3></div><form id="rw-inc-set">
         <div class="grid-2 tight"><label class="fld"><span>Full Attendance amount per month (RM, blank = set when approving)</span><input name="aa" type="number" step="0.01" min="1" value="${S.att.amount_per_month ?? ''}" ${dis}></label>
           <label class="fld"><span>Months in a block</span><input name="am" type="number" min="1" max="12" value="${S.att.months}" ${dis}></label>
           <label class="fld"><span>Apply within (months after the block ends)</span><input name="aw" type="number" min="1" max="12" value="${S.att.apply_within ?? 1}" ${dis}></label>
@@ -7123,6 +7159,22 @@
         const v = await ask('End the referral', 'Reason (payments already made stay paid)', 'End', true);
         if (v) { try { await API.rpc('cms_rw_ref_end', { p_id: b.dataset.rend, p_reason: v }); toast('Ended'); re(); } catch (x) { toast(x.message, 'err'); } }
       }));
+      const sf = $('#rw-sch-set', box);
+      if (sf) {
+        const today = I.today || new Date().toISOString().slice(0, 10);
+        $$('[data-eom]', sf).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); const k = a.dataset.eom; sf[`${k}_st`].value = 'close'; sf[`${k}_ca`].value = eom(today); }));
+        $$('[data-now]', sf).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); const k = a.dataset.now; sf[`${k}_st`].value = 'close'; sf[`${k}_ca`].value = today; }));
+        RW_SCHEMES.forEach(([k]) => sf[`${k}_st`]?.addEventListener('change', () => { if (sf[`${k}_st`].value === 'close' && !sf[`${k}_ca`].value) sf[`${k}_ca`].value = eom(today); if (sf[`${k}_st`].value === 'open') { sf[`${k}_ca`].value = ''; sf[`${k}_ro`].value = ''; } }));
+        sf.addEventListener('submit', async (e) => {
+          e.preventDefault(); const p = {};
+          for (const [k, l] of RW_SCHEMES) {
+            const close = sf[`${k}_st`].value === 'close';
+            if (close && !sf[`${k}_ca`].value) { toast(`${l}: give the last day to apply.`, 'err'); return; }
+            p[k] = { close_after: close ? sf[`${k}_ca`].value : null, reopen_on: close ? (sf[`${k}_ro`].value || null) : null, announcement: sf[`${k}_an`].value };
+          }
+          try { I.schemes = await API.rpc('cms_rw_schemes_set', { p }); toast('Schemes saved'); re(); } catch (x) { toast(x.message, 'err'); }
+        });
+      }
       $('#rw-inc-set', box)?.addEventListener('submit', async (e) => {
         e.preventDefault(); const fm = e.target;
         const ms = [0, 1, 2, 3].map((i) => ({ month: fm[`rm${i}`].value, amount: fm[`ra${i}`].value })).filter((m) => m.month);
