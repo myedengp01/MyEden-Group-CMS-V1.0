@@ -340,11 +340,14 @@
   const supported = (form) => !!RENDER[key(form)];
 
   // ---- the print frame: the form's own CSS and html2canvas, nothing else
-  let frameP = null;
+  let frameP = null; let frameEl = null;
   function frame() {
+    // the page is rebuilt after signing in again (the CMS shell replaces everything on the page), which throws the hidden frame away:
+    // build a new one then instead of using the lost one (v2026.12.09 fix for "Cannot read properties of null (reading 'body')")
+    if (frameP && frameEl && (!frameEl.isConnected || !frameEl.contentDocument)) { frameP = null; frameEl = null; }
     if (frameP) return frameP;
     frameP = new Promise((ok, no) => {
-      const f = document.createElement('iframe'); f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1;
+      const f = document.createElement('iframe'); f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1; frameEl = f;
       f.style.cssText = 'position:fixed;left:-30000px;top:0;width:1300px;height:2000px;border:0;visibility:hidden;pointer-events:none;';
       f.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="${ROOT}css/form-print.css?v=${encodeURIComponent(ver())}">
         <script src="${ROOT}vendor/html2canvas.min.js"><\/script><script src="${ROOT}vendor/jspdf.umd.min.js"><\/script>
