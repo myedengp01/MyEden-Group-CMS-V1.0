@@ -8,8 +8,9 @@ import { loadLeaveYear, leaveForMonth, loadPeople, MONTH_TYPES } from '../leave-
 import { payslipModel, sumLines, paidLines, summaryColumns, itemsByCode, ytdRows, eaFigures, socsoNo } from '../engines/reports.js';
 import { monthLabel, periodOf, STAT_COLS, STAT_LEGEND, statVal } from '../engines/payroll.js';
 import { lastDayOfMonth, todayIso } from '../engines/employee.js';
+import { allowanceView } from './allowance-report.js';
 
-const VIEWS = [['payslips', 'Payslips'], ['summary', 'Monthly summary'], ['report', 'Payroll report'], ['payment', 'Payment list'], ['epf', 'EPF'], ['socso', 'SOCSO & EIS'], ['pcb', 'PCB'], ['ytd', 'Year to date'], ['ea', 'EA forms']];
+const VIEWS = [['payslips', 'Payslips'], ['summary', 'Monthly summary'], ['report', 'Payroll report'], ['payment', 'Payment list'], ['epf', 'EPF'], ['socso', 'SOCSO & EIS'], ['pcb', 'PCB'], ['ytd', 'Year to date'], ['ea', 'EA forms'], ['allow', 'Allowances']];
 const YEAR_VIEWS = new Set(['ytd', 'ea']);
 const shortMonth = (p) => new Date(periodOf(p) + 'T00:00:00Z').toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 const n2 = (x) => Math.round((Number(x) || 0) * 100) / 100;
@@ -23,6 +24,22 @@ export async function render(el, ctx, params, query) {
   if (view === 'report' && query.draft === '1' && /^\d{4}-\d{2}$/.test(query.month || '')) {
     const { data } = await ctx.sb.from('eppd_pay_runs').select('id,period,status,totals,updated_at').eq('period', `${query.month}-01`).maybeSingle();
     if (data && data.status !== 'finalised') draftRun = data;
+  }
+  // the allowance entitlements report has its own from–to period (v2026.12.11)
+  if (view === 'allow') {
+    el.append(pageHead('Payslips & reports', 'Allowance entitlements for a period: each entitlement with its own from / to, a summary per person and per type, and entitled vs paid from finalised months.'));
+    const tabsA = h('div', { class: 'seg', role: 'tablist', 'aria-label': 'Report' }, VIEWS.map(([k, l]) =>
+      h('button', { type: 'button', role: 'tab', 'aria-selected': String(view === k), onclick: () => { location.hash = `#/payroll/reports?view=${k}`; } }, l)));
+    const printDocA = (sheets, title) => {
+      document.title = `${title} · MyPayroll V2.0`;
+      const back = () => { const q = new URLSearchParams(query); q.delete('print'); location.hash = `#/payroll/reports?${q}`; };
+      const bar = h('div', { class: 'print-bar no-print' }, h('button', { class: 'btn', type: 'button', onclick: back }, '‹ Back'),
+        h('span', { class: 'small muted' }, `${sheets.length} page${sheets.length === 1 ? '' : 's'} · choose “Save as PDF” as the printer to get a PDF`),
+        h('button', { class: 'btn primary', type: 'button', onclick: () => window.print() }, 'Print / Save as PDF'));
+      clear(el).append(bar, h('div', { class: 'print-doc' }, sheets));
+    };
+    await allowanceView(el, ctx, ref, query, tabsA, printDocA);
+    return;
   }
   el.append(pageHead('Payslips & reports', draftRun ? `Draft payroll report for ${monthLabel(draftRun.period)}: the figures may still change until the month is approved and finalised.`
     : 'Everything here comes from finalised payroll months, so it cannot change after it is issued.'));

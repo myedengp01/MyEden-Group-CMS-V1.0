@@ -400,3 +400,10 @@
   .myp .rp-preview {justify-content: stretch;}
   .myp .rp-preview .sheet.payrep {width: auto; min-width: 297mm;}
 }
+/* v2026.12.11: allowance report filters */
+.myp .al-types {margin-top:.6rem}
+.myp .al-types summary {cursor:pointer; font-size:.85rem; color:var(--muted, #667)}
+.myp .al-presets {display:flex; gap:.4rem; margin:.5rem 0}
+.myp .al-type-list {display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:.6rem 1rem}
+.myp .al-type-list > div {display:flex; flex-direction:column; gap:.2rem}
+.myp .al-type {font-size:.85rem; display:flex; gap:.3rem; align-items:center}
