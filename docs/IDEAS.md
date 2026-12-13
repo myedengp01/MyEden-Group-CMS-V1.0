@@ -24,7 +24,7 @@ into that release and this entry is updated with the version and how it was impl
 | PRI-024 | 2026-11-18 | MEG-EAF V2 retired into the CMS: the offer letter (LOEC) issued through HR Letters like every other letter (same wording and format); the Apply Now form and the HR Staff page inside the CMS; the Employee Handbook administration too; all EAF data in the CMS so that nothing is missed and forms are opened from the CMS in future | **Built in v2026.11.18-21:30 to 23:05** (phases 1–4); old MEG-EAF V2 pages switch over one by one as CLC confirms |
 | PRI-025 | 2026-11-20 | MEG-FORMS apps retired into the CMS: claims shown in each form's own layout with receipts and print; emails and approvers from the CMS; every remaining feature of MEG-SCF, MEG-OTCF, MEG-MTCF, MEG-TEC-V2, MEG-PRFAF and the Forms Dashboard / Admin brought over; each old app switched over when CLC confirms | In progress |
 | PRI-026 | 2026-11-20 | Company Reward System: reward catalogue (incentives, allowances, awards) from the 2024 General Benefit & Award Criteria, yearly rule editions, staff applications / nominations, automatic eligibility checks from CMS records, leader → HR → Director review, payroll link with the correct statutory treatment, certificates / trophies / announcements, award history | Built: certification allowance, full attendance & referral, awards, summary report |
-| PRI-032 | 2026-11-30 | Students and families database (updated 2026-12-13): parents, centres by company, registration / indemnity / consent forms, announcements, accounts, Google Drive photo & video links, student attendance | Recorded — plan stage, waiting for decisions |
+| PRI-032 | 2026-11-30 | Students and families database (updated 2026-12-13): parents, centres by company, registration / indemnity / consent forms, announcements, accounts, Google Drive photo & video links, student attendance | Decided 2026-12-13: separate app connected to the CMS, parents' access, fee accounts; plan stage |
 
 ## PRI-001 · Salary increment reminder — built in v2026.10.19-16:10
 - **Payroll › Increments & Reviews** lists active staff: current salary, last increment (+/− amount and month), review
@@ -771,6 +771,10 @@ CLC 30 Nov 2026 (pri, ebp): a students database with parents' details, a student
   7. Student attendance records (with PRI-034).
   8. Suggestions given 13 Dec 2026 (see the reply): parent app, pick-up authorisation, medical and incidents, progress reports, fees,
      waiting list, PDPA. Status: plan stage, waiting for CLC's decisions.
+- **Decisions 2026-12-13 (CLC):** A accounts = both parent sign-in accounts and family fee accounts / statements; B a **separate app
+  connected to the CMS** (not inside the CMS; the CMS keeps no children's names); C parents have access from the start; D order: PDPA pack →
+  students, parents, registration and consent → attendance → announcements → photo / video links → fees → reports; E no Happy Dino camp
+  students; TEC tuition students are in the same database as the childcare centre students. Next: build plan (ebp).
   Related: PRI-022 (learning games), PRI-033 (fees), PRI-034 (attendance), PRI-035 (reports), PRI-036 (PDPA, before any child data),
   PRI-038 (incidents), PRI-039 (enquiries), PRI-040 (announcements).
 
