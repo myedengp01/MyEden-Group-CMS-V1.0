@@ -8015,6 +8015,73 @@
       if (v[k] == null || String(v[k]).trim() === '') { out += m[0]; continue; }
       const dd = dayFill(v[k], src.slice(end)); if (dd) { out += dd.text; last = end + dd.eat; } else out += String(capField(k, v[k])); }
     return out + src.slice(last); };
+  // ---- Addable rows (v2026.12.14, CLC 14 Dec 2026). A placeholder named group__column, e.g. {{late__date}} or {{facts__item}}, belongs to
+  // a group of rows that HR adds in the letter window. In Word, the table row (or the paragraph) holding the group's placeholders is copied
+  // once per row; with no rows it is left out (a table can be wrapped in [[IF late_has_rows]] … [[END]] to drop it whole). In the text of
+  // the letter, the run of lines holding a group's placeholders is copied once per row. Rows are kept in vals._rows_<group> (an array).
+  // Worked out by the CMS: group__no (1, 2 … ; a group named x_after carries on from x), group__day (weekday of the row's first date),
+  // group__late_by (minutes from the expected to the arrival time), group_count, group_total_minutes, group_has_rows (yes / no), group_s
+  // ('s' unless there is exactly one row, for "{{late_count}} late arrival{{late_s}}"), and
+  // <date field>_weekday for any date field. Dates in rows print as DD/MM/YYYY, times as 8:36 a.m.
+  const GROUP_RE = /\{\{([a-z0-9]+(?:_[a-z0-9]+)*)__([a-z0-9_]+)\}\}/g;
+  const GROUP_CALC = new Set(['no', 'day', 'late_by']);
+  const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const tplGroups = (body) => { const g = new Map(); for (const m of String(body || '').matchAll(GROUP_RE)) { if (!g.has(m[1])) g.set(m[1], []); if (!g.get(m[1]).includes(m[2])) g.get(m[1]).push(m[2]); } return g; };
+  const groupRows = (v, g) => (Array.isArray(v?.[`_rows_${g}`]) ? v[`_rows_${g}`] : []);
+  const dayOf = (x) => { const iso = isoOf(x); if (!iso) return ''; const [y, m, d] = iso.split('-').map(Number); return WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]; };
+  const minOf = (x) => { const m = String(x || '').trim().toLowerCase().match(/^(\d{1,2})[:.](\d{2})\s*(a\.?m\.?|p\.?m\.?)?$/); if (!m) return null; let h = Number(m[1]); const mi = Number(m[2]);
+    if (m[3]) { const pm = m[3][0] === 'p'; if (h === 12) h = pm ? 12 : 0; else if (pm) h += 12; } return h * 60 + mi; };
+  const timeTxt = (x) => { const t = minOf(x); if (t == null) return String(x || ''); const h = Math.floor(t / 60); const mi = t % 60; return `${h % 12 || 12}:${String(mi).padStart(2, '0')} ${h < 12 ? 'a.m.' : 'p.m.'}`; };
+  const time24 = (x) => { const t = minOf(x); return t == null ? '' : `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
+  const ddmmyyyy = (x) => { const iso = isoOf(x); return iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : String(x || ''); };
+  const minsTxt = (n) => `${n} minute${n === 1 ? '' : 's'}`;
+  // the computed values of the groups and of <date>_weekday, written into vals (kindOf(key) gives a placeholder's kind)
+  function groupCompute(body, v, kindOf) {
+    const groups = tplGroups(body); const out = {};
+    for (const [g, cols] of groups) {
+      const rows = groupRows(v, g); let total = 0;
+      rows.forEach((r) => { const a = minOf(r.arrival); const e = minOf(r.expected); if (a != null && e != null && a > e) total += a - e; });
+      Object.assign(out, { [`${g}_count`]: String(rows.length), [`${g}_total_minutes`]: rows.length ? minsTxt(total) : '', [`${g}_has_rows`]: rows.length ? 'yes' : 'no', [`${g}_s`]: rows.length === 1 ? '' : 's' });
+      if (!cols.length) continue;
+    }
+    for (const m of String(body || '').matchAll(/\{\{([a-z0-9_]+)_weekday\}\}/g)) out[`${m[1]}_weekday`] = dayOf(v[m[1]]);
+    Object.assign(v, out); return out;
+  }
+  // the values of one row, ready to print
+  function rowValues(g, cols, row, no, kindOf) {
+    const o = {}; const dateCol = cols.find((c) => kindOf(`${g}__${c}`) === 'date');
+    for (const c of cols) {
+      const k = `${g}__${c}`; const kind = kindOf(k); const raw = row[c];
+      if (c === 'no') o[k] = `${no}.`;
+      else if (c === 'day') o[k] = dateCol ? dayOf(row[dateCol]) : '';
+      else if (c === 'late_by') { const a = minOf(row.arrival); const e = minOf(row.expected); o[k] = a != null && e != null ? (a > e ? minsTxt(a - e) : 'On time') : ''; }
+      else if (kind === 'date') o[k] = raw ? ddmmyyyy(raw) : '';
+      else if (kind === 'time') o[k] = raw ? timeTxt(raw) : '';
+      else o[k] = raw == null ? '' : String(raw);
+    }
+    return o;
+  }
+  // a group named x_after carries its numbers on from group x
+  const groupStart = (g, v) => (/_after$/.test(g) ? groupRows(v, g.replace(/_after$/, '')).length : 0);
+  // the letter text with each group's lines copied once per row (empty row values stay as {{placeholders}}, so they count as missing)
+  function expandRowsText(text, v, kindOf) {
+    const groups = tplGroups(text); if (!groups.size) return text;
+    const lines = String(text).split('\n'); const out = [];
+    for (let i = 0; i < lines.length;) {
+      const gm = lines[i].match(/\{\{([a-z0-9]+(?:_[a-z0-9]+)*)__[a-z0-9_]+\}\}/);
+      if (!gm) { out.push(lines[i]); i += 1; continue; }
+      const g = gm[1]; let j = i; const re = new RegExp(`\\{\\{${g}__[a-z0-9_]+\\}\\}`);
+      while (j < lines.length && re.test(lines[j])) j += 1;
+      const block = lines.slice(i, j); const cols = groups.get(g); const start = groupStart(g, v);
+      groupRows(v, g).forEach((r, n) => { const rv = rowValues(g, cols, r, start + n + 1, kindOf);
+        block.forEach((ln) => out.push(ln.replace(new RegExp(`\\{\\{(${g}__[a-z0-9_]+)\\}\\}`, 'g'), (m0, k) => (String(rv[k] ?? '').trim() === '' ? m0 : rv[k])))); });
+      i = j;
+    }
+    return out.join('\n');
+  }
+  // the keys the CMS works out itself (not typed): shown in no field and never "missing" when empty
+  const groupCalcKeys = (body) => { const s0 = new Set(); for (const g of tplGroups(body).keys()) ['count', 'total_minutes', 'has_rows', 's'].forEach((x) => s0.add(`${g}_${x}`));
+    for (const m of String(body || '').matchAll(/\{\{([a-z0-9_]+_weekday)\}\}/g)) s0.add(m[1]); return s0; };
   // Optional sections (v2026.11.09): [[IF key]] … [[END]] · [[IFNOT key]] … [[END]] · [[IF key=value]] … [[END]].
   // A marker alone on its line (or Word paragraph) starts / ends a block; a marker followed by text covers only that line / paragraph.
   // Yes = yes / y / true / 1. Sections can be nested. Markers never reach the letter.
@@ -8315,8 +8382,29 @@
       z.file(n, new XMLSerializer().serializeToString(d));
       return z.generateAsync({ type: 'uint8array', mimeType: DOCX_MIME });
     },
-    async fill(bytes, values, labelOf, optional) {
+    // addable rows (v2026.12.14): the table row / paragraph holding a group's placeholders, copied once per row (left out when none)
+    async rows(bytes, values, kindOf) {
+      const z = await W.zip(bytes); const n = 'word/document.xml'; const d = W.xml(await z.file(n).async('string'));
+      const all = W.paras(d).map((p) => W.ptext(p)).join('\n'); const groups = tplGroups(all); if (!groups.size) return bytes;
+      const groupIn = (el) => { const t = el.localName === 'p' ? W.ptext(el) : Array.from(el.getElementsByTagNameNS(WNS, 'p')).map((p) => W.ptext(p)).join('\n'); const m = t.match(/\{\{([a-z0-9]+(?:_[a-z0-9]+)*)__[a-z0-9_]+\}\}/); return m ? m[1] : null; };
+      const put = (el, rv) => (el.localName === 'p' ? [el] : Array.from(el.getElementsByTagNameNS(WNS, 'p'))).forEach((p) => { const t = W.ptext(p);
+        const ranges = [...t.matchAll(/\{\{([a-z0-9]+(?:_[a-z0-9]+)*__[a-z0-9_]+)\}\}/g)].filter((m) => String(rv[m[1]] ?? '').trim() !== '').map((m) => ({ start: m.index, end: m.index + m[0].length, text: String(rv[m[1]]) }));
+        if (ranges.length) W.splice(p, ranges); });
+      const expand = (el) => { const g = groupIn(el); if (!g || !groups.has(g)) return; const start = groupStart(g, values); let after = el;
+        groupRows(values, g).forEach((r, i) => { const c = el.cloneNode(true); put(c, rowValues(g, groups.get(g), r, start + i + 1, kindOf)); after.parentNode.insertBefore(c, after.nextSibling); after = c; });
+        el.parentNode.removeChild(el); };
+      Array.from(d.getElementsByTagNameNS(WNS, 'tr')).forEach((tr) => { if (groupIn(tr)) expand(tr); });
+      const inRow = (x) => { for (let q = x.parentNode; q; q = q.parentNode) if (q.localName === 'tr') return true; return false; };
+      W.paras(d).forEach((p) => { if (p.parentNode && !inRow(p) && groupIn(p)) expand(p); });
+      // a table left with no rows of its own after that is dropped
+      Array.from(d.getElementsByTagNameNS(WNS, 'tbl')).forEach((t) => { if (!Array.from(t.childNodes).some((c) => c.localName === 'tr')) t.parentNode.removeChild(t); });
+      z.file(n, new XMLSerializer().serializeToString(d));
+      return z.generateAsync({ type: 'uint8array', mimeType: DOCX_MIME });
+    },
+    async fill(bytes, values, labelOf, optional, kindOf) {
+      let calcK = new Set(); try { calcK = groupCalcKeys((await W.read(bytes)).text); } catch (e) { /* no text */ }   // worked out by the CMS: may print as nothing (e.g. {{late_s}})
       bytes = await W.cond(bytes, values);
+      bytes = await W.rows(bytes, values, kindOf || (() => 'text'));
       const r = await W.edit(bytes, (p, text, d) => {
         const only = text.trim().match(/^\{\{([a-z0-9_]+)\}\}$/); const multi = only && values[only[1]] != null && String(values[only[1]]).includes('\n');
         // an optional placeholder left empty on a line of its own (e.g. address line 2): the line is left out (v2026.11.27)
@@ -8333,7 +8421,7 @@
         }
         const ranges = [...text.matchAll(/\{\{([a-z0-9_]+)\}\}/g)].map((m) => { const v = values[m[1]]; const end = m.index + m[0].length;
           const dd = v != null && String(v).trim() !== '' ? dayFill(v, text.slice(end)) : null; if (dd) return { start: m.index, end: end + dd.eat, text: dd.text };
-          return { start: m.index, end, text: v != null && String(v).trim() !== '' ? String(capField(m[1], v)) : `[${labelOf(m[1])}]` }; });
+          return { start: m.index, end, text: v != null && String(v).trim() !== '' ? String(capField(m[1], v)) : calcK.has(m[1]) && v != null ? '' : `[${labelOf(m[1])}]` }; });
         if (!ranges.length) return 0; W.splice(p, ranges);
         // typed line breaks become Word line breaks
         W.texts(p).filter((n) => n.textContent.includes('\n')).forEach((n) => { const bits = n.textContent.split(/\r?\n/);
@@ -9081,9 +9169,14 @@
     }
 
     // fields: the switches / choices of the optional sections first, then the placeholders of the sections that are shown
-    const keys = () => { const b = tpl()?.body; return [...new Set([...condKeysShown(b, vals), ...tplKeys(condText(b, vals))])]; };
-    const textNow = () => (status === 'new' || status === 'draft' ? jdText(fillTpl(condText(tpl()?.body, vals), vals)) : rec.text || fillTpl(condText(tpl()?.body, vals), vals));
-    const missing = () => [...condKeysShown(tpl()?.body, vals).filter((k) => status !== 'issued' && String(vals[k] ?? '').trim() === ''), ...tplKeys(textNow()).filter((k) => ph.get(k)?.required !== false)];
+    // addable rows (v2026.12.14): group keys (x__y) are edited in the rows box, worked-out keys are never typed
+    const kindOf = (k) => (/__(arrival|expected|time)$/.test(k) ? 'time' : ph.get(k)?.kind || (/__date$/.test(k) ? 'date' : 'text'));
+    const comp = () => { const b = tpl()?.body; if (b && tplGroups(b).size + (/_weekday\}\}/.test(b) ? 1 : 0)) groupCompute(b, vals, kindOf); };
+    const keys = () => { comp(); const b = tpl()?.body; const ck = groupCalcKeys(b); return [...new Set([...condKeysShown(b, vals), ...tplKeys(condText(b, vals))])].filter((k) => !k.includes('__') && !ck.has(k)); };
+    const filled = (b) => { const ck = groupCalcKeys(b);   // worked-out values that are empty (e.g. {{late_s}} for one row) print as nothing
+      return fillTpl(expandRowsText(condText(b, vals), vals, kindOf), vals).replace(/\{\{([a-z0-9_]+)\}\}/g, (m0, k) => (ck.has(k) && vals[k] != null ? String(vals[k]) : m0)); };
+    const textNow = () => { comp(); return status === 'new' || status === 'draft' ? jdText(filled(tpl()?.body)) : rec.text || filled(tpl()?.body); };
+    const missing = () => { const ck = groupCalcKeys(tpl()?.body); return [...condKeysShown(tpl()?.body, vals).filter((k) => !ck.has(k) && status !== 'issued' && String(vals[k] ?? '').trim() === ''), ...tplKeys(textNow()).filter((k) => !ck.has(k) && ph.get(k)?.required !== false)]; };
     const applyZoom = () => {
       const s = $('.sheet', pv); if (s) s.style.zoom = zoom === 'fit' ? Math.max(0.35, Math.min(1.4, (pv.clientWidth - 24) / 794)) : zoom;
       if (view) { try { view.frame.contentDocument.querySelectorAll('section.docx').forEach((p) => { p.style.zoom = ''; p.style.zoom = zoom === 'fit' ? Math.max(0.35, Math.min(1.4, (view.frame.clientWidth - 24) / (p.offsetWidth || 794))) : zoom; });
@@ -9100,7 +9193,7 @@
       try {
         let bytes;
         if (status === 'issued' && rec.docx_path) bytes = await getDocx(rec.docx_path);
-        else { const path = t.source_path; if (srcFor !== path) { pv.innerHTML = loading(); srcBytes = await getDocx(path); srcFor = path; } bytes = await W.letterhead(await W.fill(await W.signBlock(await W.esign(srcBytes, await pvWordImgs().catch(() => null), effLayout()), vals.authorized_signatory, vals.authorized_designation), vals, labelOf, optionalKeys(L)), coCode || co?.code); }
+        else { const path = t.source_path; if (srcFor !== path) { pv.innerHTML = loading(); srcBytes = await getDocx(path); srcFor = path; } bytes = await W.letterhead(await W.fill(await W.signBlock(await W.esign(srcBytes, await pvWordImgs().catch(() => null), effLayout()), vals.authorized_signatory, vals.authorized_designation), (comp(), vals), labelOf, optionalKeys(L), kindOf), coCode || co?.code); }
         view = await W.render(bytes, pv, { marks: missing().map((k) => `[${labelOf(k)}]`), stamp: stamp() }); view.frame.addEventListener('load', () => setTimeout(applyZoom, 30));
       } catch (e) { pv.innerHTML = errorCard(e.message); }
     };
@@ -9298,7 +9391,8 @@
           : kind === 'date' ? `<span class="lw-dt"><input data-k="${k}" value="${v}" placeholder="e.g. 14 November 2026" ${ro ? 'readonly' : ''}>${ro ? '' : `<input type="date" data-pick="${k}" aria-label="Pick a date for ${esc(p.label || k)}">`}</span>`
           : `<input data-k="${k}" value="${v}" ${kind === 'money' ? 'data-money inputmode="decimal"' : kind === 'number' || kind === 'percentage' ? 'inputmode="decimal"' : ''} ${ro ? 'readonly' : ''}${k === 'letter_reference' && !v ? ' placeholder="Given when the draft is first saved"' : ''}${['new_position', 'revised_position'].includes(k) && !ro ? ' list="lw-jdtitles" autocomplete="off"' : ''}>`;
         return `<label class="fld ${ro ? 'ro' : ''}"><span>${esc(p.label || k.replace(/_/g, ' '))}${p.source === 'employee' || p.protected ? ' <small class="muted">from records</small>' : p.source === 'calculation' ? ' <small class="muted">calculated</small>' : p.required === false ? ' <small class="muted">optional</small>' : ''}</span>${inp}</label>`; }).join('')
-        || '<p class="muted small">This letter has no fields to fill.</p>'}
+        || (tplGroups(tpl()?.body).size ? '' : '<p class="muted small">This letter has no fields to fill.</p>')}
+        ${rowsHtml()}${prevHtml()}
         ${editable && ctx?._home_address ? '<button type="button" class="lnk small" data-addr>Use the saved home address again</button>' : ''}
         <datalist id="lw-jdtitles">${(jdTitles || []).map((x) => `<option value="${esc(x.title)}">${esc([x.level, x.department].filter(Boolean).join(' · '))}</option>`).join('')}</datalist>`;
       $$('[data-k]', box).forEach((i) => { i.addEventListener('input', () => { vals[i.dataset.k] = i.value; calc(); later(); }); i.addEventListener('focusout', () => { vals[i.dataset.k] = i.value; calc(); later(); });
@@ -9306,8 +9400,59 @@
       $$('[data-opt]', box).forEach((i) => i.addEventListener('change', () => { vals[i.dataset.opt] = i.value; calc(); drawFields(); later(); }));
       $$('[data-pick]', box).forEach((i) => i.addEventListener('change', () => { if (!i.value) return; const k = i.dataset.pick; vals[k] = longDate(i.value); $(`[data-k="${k}"]`, box).value = vals[k]; calc(); later(); }));
       $('[data-addr]', box)?.addEventListener('click', () => { Object.assign(vals, splitAddress(ctx._home_address)); drawFields(); later(); });
+      wireRows(box);
       drawSign();
     };
+    // ---- addable rows (v2026.12.14): one box per group of rows in the template, Add / move / remove
+    const GROUP_LABEL = (g) => ({ late: 'Late arrivals', facts: 'Particulars (numbered, before the table)', facts_after: 'Particulars (numbered, after the table)' }[g] || g.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()));
+    const colLabel = (g, c) => { const l = ph.get(`${g}__${c}`)?.label; return l ? l.replace(/^.*?\s[–-]\s/, '').replace(/^./, (x) => x.toUpperCase()) : c.replace(/_/g, ' ').replace(/^./, (x) => x.toUpperCase()); };
+    // the person's usual start time: the probation hours of their latest issued letter while still on probation, else the contract hours
+    const startTime = () => {
+      const onProb = (() => { const iso = isoOf(ctx?.current_probation_end_date || ctx?.confirmation_date || ''); return iso && iso >= new Date(Date.now() + 8 * 36e5).toISOString().slice(0, 10); })();
+      const lt = (L.letters || []).filter((x) => x.person_id === personId && x.status === 'issued' && x.fields?.probation_work_from);
+      const pw = onProb && lt.length ? lt[0].fields.probation_work_from : '';
+      return time24(pw || ctx?.contract_work_from || '');
+    };
+    const newRow = (g, cols) => { const prev = groupRows(vals, g).slice(-1)[0] || {}; const r = {};
+      cols.filter((c) => !GROUP_CALC.has(c)).forEach((c) => { r[c] = c === 'expected' ? (prev.expected || startTime()) : ''; }); return r; };
+    function rowsHtml() {
+      const t = tpl(); if (!t || !personId || recorded) return ''; const groups = tplGroups(t.body); if (!groups.size) return '';
+      return [...groups].map(([g, cols]) => { const rows = groupRows(vals, g); const edit = cols.filter((c) => !GROUP_CALC.has(c)); const calcCols = cols.filter((c) => GROUP_CALC.has(c) && c !== 'no');
+        const inp = (r, i, c) => { const k = `${g}__${c}`; const kind = kindOf(k); const v = r[c] ?? '';
+          return kind === 'paragraph' || c === 'item' ? `<textarea rows="2" data-row="${g}" data-i="${i}" data-c="${c}" ${editable ? '' : 'readonly'}>${esc(v)}</textarea>`
+            : `<input type="${kind === 'date' ? 'date' : kind === 'time' ? 'time' : 'text'}" data-row="${g}" data-i="${i}" data-c="${c}" value="${esc(kind === 'date' ? isoOf(v) : kind === 'time' ? time24(v) : v)}" ${editable ? '' : 'readonly'}>`; };
+        const calcTxt = (r, i) => { const rv = rowValues(g, cols, r, groupStart(g, vals) + i + 1, kindOf); return calcCols.map((c) => `<small class="muted">${esc(colLabel(g, c))}: ${esc(rv[`${g}__${c}`] || '—')}</small>`).join(' · '); };
+        return `<div class="lw-rows" data-group="${g}"><h4 class="sec-h">${esc(GROUP_LABEL(g))} <small class="muted">${rows.length} ${rows.length === 1 ? 'row' : 'rows'}${g === 'late' && rows.length ? ` · total ${esc(vals.late_total_minutes || '')}` : ''}</small></h4>
+          ${rows.map((r, i) => `<div class="lw-row"><span class="lw-rn">${cols.includes('no') ? `${groupStart(g, vals) + i + 1}.` : i + 1}</span><div class="lw-rf">${edit.map((c) => `<label class="fld"><span>${esc(colLabel(g, c))}</span>${inp(r, i, c)}</label>`).join('')}${calcCols.length ? `<p class="lw-rc">${calcTxt(r, i)}</p>` : ''}</div>
+            ${editable ? `<span class="lw-rb"><button type="button" class="btn xs ghost" data-rmv="${g}" data-i="${i}" data-d="-1" title="Move up" ${i ? '' : 'disabled'}>↑</button><button type="button" class="btn xs ghost" data-rmv="${g}" data-i="${i}" data-d="1" title="Move down" ${i < rows.length - 1 ? '' : 'disabled'}>↓</button><button type="button" class="btn xs ghost" data-rdel="${g}" data-i="${i}" title="Remove">✕</button></span>` : ''}</div>`).join('')}
+          ${editable ? `<button type="button" class="btn sm" data-radd="${g}">${icon('plus')}Add ${cols.includes('item') ? 'item' : 'row'}</button>` : ''}
+          ${!rows.length ? `<p class="muted small">${/_after$/.test(g) || g === 'late' ? 'None added — left out of the letter.' : 'Add at least one.'}</p>` : ''}</div>`; }).join('');
+    }
+    // refer to an earlier letter of this person: inserts "Reminder Letter dated 30 November 2026 (Ref: …)" where the cursor is
+    let lastBox = null;
+    function prevHtml() {
+      const t = tpl(); if (!t || !personId || recorded || !editable || !tplGroups(t.body).size) return '';
+      const list = (L.letters || []).filter((x) => x.person_id === personId && x.status === 'issued' && x.id !== rec?.id);
+      if (!list.length) return '';
+      return `<div class="lw-prev"><label class="fld"><span>Refer to an earlier letter <small class="muted">— inserted where the cursor is (last box you typed in)</small></span><select data-prev><option value="">Choose a letter…</option>${list.map((x) => {
+        const d = x.fields?.letter_date || (x.issued_at ? longDate(String(x.issued_at).slice(0, 10)) : ''); return `<option value="${esc(x.id)}">${esc(x.title)} · ${esc(x.reference || '')} · ${esc(d)}</option>`; }).join('')}</select></label></div>`;
+    }
+    function wireRows(box) {
+      $$('[data-row]', box).forEach((i) => { const upd = () => { const g = i.dataset.row; const rows = groupRows(vals, g); const r = rows[Number(i.dataset.i)]; if (!r) return; r[i.dataset.c] = i.value; comp(); later(); };
+        i.addEventListener('input', upd); i.addEventListener('change', () => { upd(); drawFields(); }); });
+      $$('[data-radd]', box).forEach((b) => b.addEventListener('click', () => { const g = b.dataset.radd; const cols = tplGroups(tpl()?.body).get(g) || [];
+        vals[`_rows_${g}`] = [...groupRows(vals, g), newRow(g, cols)]; comp(); drawFields(); later(); }));
+      $$('[data-rdel]', box).forEach((b) => b.addEventListener('click', () => { const g = b.dataset.rdel; const rows = [...groupRows(vals, g)]; rows.splice(Number(b.dataset.i), 1); vals[`_rows_${g}`] = rows; comp(); drawFields(); later(); }));
+      $$('[data-rmv]', box).forEach((b) => b.addEventListener('click', () => { const g = b.dataset.rmv; const rows = [...groupRows(vals, g)]; const i = Number(b.dataset.i); const j = i + Number(b.dataset.d);
+        if (j < 0 || j >= rows.length) return; [rows[i], rows[j]] = [rows[j], rows[i]]; vals[`_rows_${g}`] = rows; drawFields(); later(); }));
+      $$('textarea[data-k], textarea[data-row], input[data-k]:not([type]), input[data-k][type="text"]', box).forEach((x) => x.addEventListener('focus', () => { lastBox = x; }));
+      $('[data-prev]', box)?.addEventListener('change', (e) => { const x = (L.letters || []).find((y) => y.id === e.target.value); e.target.value = ''; if (!x) return;
+        const d = x.fields?.letter_date || (x.issued_at ? longDate(String(x.issued_at).slice(0, 10)) : '');
+        const phrase = `${x.title} dated ${d}${x.reference ? ` (Ref: ${x.reference})` : ''}`;
+        if (!lastBox || !lastBox.isConnected) { toast(`Click in the box where it goes first. Copied: ${phrase}`); navigator.clipboard?.writeText(phrase).catch(() => {}); return; }
+        const a0 = lastBox.selectionStart ?? lastBox.value.length; const b0 = lastBox.selectionEnd ?? a0;
+        lastBox.value = lastBox.value.slice(0, a0) + phrase + lastBox.value.slice(b0); lastBox.dispatchEvent(new Event('input')); lastBox.focus(); lastBox.setSelectionRange(a0 + phrase.length, a0 + phrase.length); });
+    }
     // signed for the Company (v2026.11.18): pick from the signatory list (fills Name and Designation), or type someone else.
     // The e-signature itself is applied only when the approved letter is issued.
     let SG = null; let sgLoading = false; let sgOther = false; let esImgs = null; let esFor = '';
@@ -9552,7 +9697,7 @@
       const pics = await esignApply(rec.id, ch, lay);
       if (t.format === 'docx') { const f0 = rec.fields || vals; const src = await getDocx(t.source_path);
         const imgs = pics.sig || pics.stamp ? { sig: pics.sig ? await esignPicture(pics.sig) : null, stamp: pics.stamp ? await esignPicture(pics.stamp) : null } : null;
-        const bytes = await W.letterhead(await W.fill(await W.signBlock(await W.esign(src, imgs, lay), f0.authorized_signatory, f0.authorized_designation), f0, labelOf, optionalKeys(L)), coCode || co?.code || rec.company); path = await putDocx('issued', bytes, rec.id); }
+        const bytes = await W.letterhead(await W.fill(await W.signBlock(await W.esign(src, imgs, lay), f0.authorized_signatory, f0.authorized_designation), f0, labelOf, optionalKeys(L), kindOf), coCode || co?.code || rec.company); path = await putDocx('issued', bytes, rec.id); }
       await API.rpc('cms_letter_issue', { p_id: rec.id, p_docx_path: path });
     };
     // file name for print / PDF / Word: employee name - letter name - date and time

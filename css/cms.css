@@ -1586,3 +1586,13 @@ table.kv th { text-align: left; width: 140px; color: var(--mute); font-weight: 6
 .lx-off { display: inline-flex; flex-direction: column; gap: 3px; max-width: 360px; }
 .lx-off small { line-height: 1.35; }
 .lx-off .btn[disabled] { opacity: .55; cursor: not-allowed; }
+/* v2026.12.14: addable rows in letters */
+.lw-rows { margin: 12px 0; padding: 10px; border: 1px dashed var(--line, #d7dde6); border-radius: 10px; }
+.lw-row { display: grid; grid-template-columns: 26px 1fr auto; gap: 8px; align-items: start; padding: 6px 0; border-bottom: 1px solid var(--line, #eef1f5); }
+.lw-row:last-of-type { border-bottom: 0; }
+.lw-rn { font-weight: 700; padding-top: 26px; color: var(--muted, #667); }
+.lw-rf { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; }
+.lw-rf .fld:has(textarea) { grid-column: 1 / -1; }
+.lw-rc { grid-column: 1 / -1; margin: 0; }
+.lw-rb { display: flex; gap: 2px; padding-top: 22px; }
+.lw-prev { margin: 8px 0; }
