@@ -9438,8 +9438,16 @@
         const d = x.fields?.letter_date || (x.issued_at ? longDate(String(x.issued_at).slice(0, 10)) : ''); return `<option value="${esc(x.id)}">${esc(x.title)} · ${esc(x.reference || '')} · ${esc(d)}</option>`; }).join('')}</select></label></div>`;
     }
     function wireRows(box) {
-      $$('[data-row]', box).forEach((i) => { const upd = () => { const g = i.dataset.row; const rows = groupRows(vals, g); const r = rows[Number(i.dataset.i)]; if (!r) return; r[i.dataset.c] = i.value; comp(); later(); };
-        i.addEventListener('input', upd); i.addEventListener('change', () => { upd(); drawFields(); }); });
+      // typing in a row never redraws the window (a date box reports each digit of the year, e.g. 0002 → 0020 → 0202, and a redraw
+      // would replace the box mid-typing, v2026.12.14-17:19): only that row's worked-out line and the group's heading are refreshed
+      const rowInfo = (g, i) => { const t = tpl(); const cols = tplGroups(t?.body).get(g) || []; const rows = groupRows(vals, g); const r = rows[i]; const gb = $(`[data-group="${g}"]`, box); if (!gb) return;
+        const calcCols = cols.filter((c) => GROUP_CALC.has(c) && c !== 'no'); const rc = $$('.lw-rc', gb)[i];
+        if (r && rc) { const rv = rowValues(g, cols, r, groupStart(g, vals) + i + 1, kindOf); rc.innerHTML = calcCols.map((c) => `<small class="muted">${esc(colLabel(g, c))}: ${esc(rv[`${g}__${c}`] || '—')}</small>`).join(' · '); }
+        const sm = $('h4 small', gb); if (sm) sm.textContent = `${rows.length} ${rows.length === 1 ? 'row' : 'rows'}${g === 'late' && rows.length ? ` · total ${vals.late_total_minutes || ''}` : ''}`; };
+      $$('[data-row]', box).forEach((i) => { const upd = () => { const g = i.dataset.row; const n = Number(i.dataset.i); const r = groupRows(vals, g)[n]; if (!r) return;
+        const v = i.value; if (i.type === 'date' && v && !(Number(v.slice(0, 4)) >= 2000)) return;   // a year still being typed
+        r[i.dataset.c] = v; comp(); rowInfo(g, n); later(); };
+        i.addEventListener('input', upd); i.addEventListener('change', upd); });
       $$('[data-radd]', box).forEach((b) => b.addEventListener('click', () => { const g = b.dataset.radd; const cols = tplGroups(tpl()?.body).get(g) || [];
         vals[`_rows_${g}`] = [...groupRows(vals, g), newRow(g, cols)]; comp(); drawFields(); later(); }));
       $$('[data-rdel]', box).forEach((b) => b.addEventListener('click', () => { const g = b.dataset.rdel; const rows = [...groupRows(vals, g)]; rows.splice(Number(b.dataset.i), 1); vals[`_rows_${g}`] = rows; comp(); drawFields(); later(); }));
