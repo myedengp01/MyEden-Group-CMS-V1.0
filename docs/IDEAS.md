@@ -787,6 +787,12 @@ CLC 30 Nov 2026 (pri, ebp): a students database with parents' details, a student
   learning games (PRI-022). Staff, leave, payroll, KPI, certificates stay in the CMS; the app reads staff from it and sends back teacher hours.
   Full report: the PRI-032 research doc (private, not in this repo). Waiting for CLC's decisions on scope, priorities, payment gateway,
   check-in tablets, student login age, and the six phase-0 questions.
+- **CLC's decisions 2026-12-15 (in the research doc):** (1) the 9-phase order as proposed; (2) no feature dropped; (3) a new separate
+  Supabase project; (4) parents sign in with phone number + one-time SMS code; (5) staff use their CMS login; (6) app name: open;
+  (7) registration documents: MyKid / birth certificate, both parents' IC, guardian's details, photos of the child and parents
+  (taken by camera during online registration); immunisation record not required; (8) DPO: CLC; (9) payments: answered "b", to be
+  confirmed; (10) a check-in tablet at each centre entrance, teachers' phones allowed with permission; (11) student login from age 10,
+  parent consent under 13.
 
 ## PRI-033 · Student fees and collection — recorded 2026-11-30
 CLC 30 Nov 2026 (pri): all fees and collections, with import / export CSV and Excel.
