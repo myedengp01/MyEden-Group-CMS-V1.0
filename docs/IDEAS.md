@@ -777,6 +777,16 @@ CLC 30 Nov 2026 (pri, ebp): a students database with parents' details, a student
   students; TEC tuition students are in the same database as the childcare centre students. Next: build plan (ebp).
   Related: PRI-022 (learning games), PRI-033 (fees), PRI-034 (attendance), PRI-035 (reports), PRI-036 (PDPA, before any child data),
   PRI-038 (incidents), PRI-039 (enquiries), PRI-040 (announcements).
+- **Market research 2026-12-15 (CLC: "do research on the current market … include the management system", go):** 13 systems reviewed
+  (LittleLives, illumine, Oodlins, Anak2U, Brightwheel, Famly, Kangarootime, Procare, Teachworks, SchoolTracs, Classter, Kinderpedia,
+  ClassDojo) plus Malaysian rules (Akta 308 / TASKA 2012, Child Act 2001 s.29, PDPA amendments, childcare fee tax relief up to age 12 from
+  YA 2026, e-Invoice RM3 million threshold, FPX / DuitNow cannot recur). About 110 features not yet in PRI-032, in 8 modules: admissions and
+  life cycle; check-in / daily care / safety; fees and payments; teacher platform; parent app; learning and progress (ages 0-18); courses,
+  timetable and tuition; growth and reports. Proposed 9-phase order: 0 foundation and PDPA → 1 students, families, admissions → 2 attendance
+  and daily care → 3 parent app (photos move here) → 4 fees → 5 learning → 6 courses and tuition → 7 growth and reports → 8 student app and
+  learning games (PRI-022). Staff, leave, payroll, KPI, certificates stay in the CMS; the app reads staff from it and sends back teacher hours.
+  Full report: the PRI-032 research doc (private, not in this repo). Waiting for CLC's decisions on scope, priorities, payment gateway,
+  check-in tablets, student login age, and the six phase-0 questions.
 
 ## PRI-033 · Student fees and collection — recorded 2026-11-30
 CLC 30 Nov 2026 (pri): all fees and collections, with import / export CSV and Excel.
