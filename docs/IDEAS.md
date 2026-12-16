@@ -788,10 +788,10 @@ CLC 30 Nov 2026 (pri, ebp): a students database with parents' details, a student
   Full report: the PRI-032 research doc (private, not in this repo). Waiting for CLC's decisions on scope, priorities, payment gateway,
   check-in tablets, student login age, and the six phase-0 questions.
 - **CLC's decisions 2026-12-15 (in the research doc):** (1) the 9-phase order as proposed; (2) no feature dropped; (3) a new separate
-  Supabase project; (4) parents sign in with phone number + one-time SMS code; (5) staff use their CMS login; (6) app name: open;
+  Supabase project; (4) parents sign in with phone number + one-time SMS code; (5) staff use their CMS login; (6) app name: **MyEden Students Database & Central Management (MyEden SD@CM)** (16 Dec);
   (7) registration documents: MyKid / birth certificate, both parents' IC, guardian's details, photos of the child and parents
-  (taken by camera during online registration); immunisation record not required; (8) DPO: CLC; (9) payments: answered "b", to be
-  confirmed; (10) a check-in tablet at each centre entrance, teachers' phones allowed with permission; (11) student login from age 10,
+  (taken by camera during online registration); immunisation record not required; (8) DPO: CLC; (9) payments: gateway decided later; fees received by MyEden Group for Eden Childcare and Taska, and by MyEden Edu Hub
+  for Tadika — kept as an editable centre setting (16 Dec); (10) a check-in tablet at each centre entrance, teachers' phones allowed with permission; (11) student login from age 10,
   parent consent under 13.
 
 ## PRI-033 · Student fees and collection — recorded 2026-11-30
