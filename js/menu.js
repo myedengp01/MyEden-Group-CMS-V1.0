@@ -26,6 +26,7 @@ window.CMS_MENU = [
     { route: 'me/claims/tec', label: 'Tuition Claim (TEC)', icon: 'file-check', phase: 4, live: true, hidden: true, self: 'claims_tec', orCan: 'tec', orTutor: true, desc: 'Monthly tuition / enrichment class claim: a page per course with your students, their class and replacement days and fees. The venue fee is taken off; saved as you go, then submit to the PIC.' },
     { route: 'tutor', label: 'My Tuition Claims', icon: 'file-check', phase: 4, live: true, tutorOnly: true, desc: 'Your tuition / enrichment class claims (TEC) and where each one is: with the PIC, checked, paid.' },
     { route: 'me/handbook', label: 'My Handbook', icon: 'shield', phase: 4, live: true, self: 'handbook', desc: 'Your Employee Handbook: read it, and see what you have acknowledged.' },
+    { route: 'me/attendance', label: 'My Attendance', icon: 'clock', phase: 4, live: true, self: 'attendance', desc: 'Clock in and out on your phone at your centre, see your days and lateness, and ask for a correction if you forgot.' },
     { route: 'me/leave', label: 'My Leave', icon: 'calendar', phase: 4, live: true, self: 'leave', desc: 'Apply for leave and see your requests. Approved by the person you report to (or anyone above them).' },
     { route: 'me/appraisal', label: 'My Appraisal', icon: 'trend', phase: 5, live: true, self: 'appraisal', desc: 'Your self-assessment and appraisal results, and appraisals of people who report to you.' },
     { route: 'me/certs', label: 'My Certificates', icon: 'shield', phase: 5, live: true, self: 'certs', desc: 'Your certificates and training: expiry dates, and send a new certificate to HR.' },
@@ -61,6 +62,7 @@ window.CMS_MENU = [
     ] },
     { group: 'Time & Leave', icon: 'calendar', items: [
       { route: 'leave', label: 'Leave Records', phase: 6, live: true, source: 'MyPayroll V2.0', desc: 'Leave taken and approved, by person and type.' },
+      { route: 'attendance', label: 'Attendance', phase: 6, live: true, desc: 'Staff clock in / out: live board (in, late, absent, on leave), records, corrections, phones, centre map pins and hours, who clocks in and their own hours.' },
       { route: 'leave/requests', label: 'Leave Requests', phase: 4, live: true, desc: 'Leave applied for in self-service, who approved it, and whether HR has entered it in payroll (payroll leave is still keyed in by hand).' },
       { route: 'leave/balances', label: 'Leave Balances', phase: 6, live: true, source: 'MyPayroll V2.0', desc: 'Entitlements, carry-forward and adjustments.' },
       { route: 'leave/al-calculator', label: 'AL Calculator', phase: 6, live: true, source: 'MyPayroll V2.0', desc: 'Annual leave entitlement and pro-rata calculator.' },

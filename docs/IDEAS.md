@@ -16,7 +16,7 @@ into that release and this entry is updated with the version and how it was impl
 | PRI-009 | 2026-10-22 | HR letters: when a letter is chosen for a person, show that person's facts for that letter type beside the draft (e.g. confirmation / increment: start date, probation end / confirmation due, extensions; resignation: notice period, last day, leave balance) | **Built in v2026.10.22-14:45** |
 | PRI-010 | 2026-10-22 | Switch-over rule: forms, MyPayroll and the CMS run side by side on the same data until confirmed stable; only then are staff redirected to the CMS for all transactions; MEG-EAF V2 applicant and HR system move into the CMS in a later phase | Step B built in v2026.10.22-15:05 (banner + Sync Check); switch-over waits for CLC |
 | PRI-011 | 2026-10-22 | One page per employee with everything about them: personal details, passport-size photo from the MEG-EAF application, IC (front / back) photos, passport, and all other details | **Built in v2026.10.25-23:20** |
-| PRI-012 | 2026-10-29 | Attendance app in the CMS: staff clock in / out on the phone with geo location (centre geofence), attendance records feed payroll (overtime, part-time hours, unpaid absence, allowances) | Recorded — waiting for CLC's 7 decisions |
+| PRI-012 | 2026-10-29 | Attendance app in the CMS: staff clock in / out on the phone with geo location (centre geofence), attendance records feed payroll (overtime, part-time hours, unpaid absence, allowances) | Decided 2026-12-23; **phase A1 built in v2026.12.23-22:35**; A2–A4 to do |
 | PRI-013 | 2026-11-02 | Pay calculation methods recorded (daily / calendar-day / hourly rates, unpaid leave, overtime, rest day, public holiday, AL payout and buy-back, notice in lieu, leave entitlements, statutory) with 8 open points to decide; idea: a "How pay is worked out" page in the CMS | Recorded — waiting for CLC's decisions on the open points |
 | PRI-014 | 2026-11-03 | Sick leave (EA s.60F): the upgraded quantum (14 → 18 → 22; part time 10 → 13 → 15 from 2027) applies to the whole calendar year in which the 2-year or 5-year service mark is crossed, from 1 January; no proration in the year of joining | **Built in v2026.11.03-17:55** |
 | PRI-020 | 2026-11-07 | Retire the form apps' own sign-in together: once every form (SCF, OTCF, MTCF, PRFAF, TEC) is made in the CMS and stable, all form apps at once get the CMS notice / redirect and become read-only (F3) | Recorded; waits until all forms are stable in the CMS |
@@ -326,6 +326,21 @@ handbook and printed manuals, name tags, anything else HR/Admin adds (item types
 - **Link to OTCF (noted 2026-10-30):** OTCF now takes up to 3 OT times a day (came in early and stayed late). Once staff clock in / out here,
   a clock-in before or a clock-out after the normal working hours pre-fills those OTCF times for the day; the employee only confirms and adds a
   remark, and the approver sees the clock records beside the claim.
+- **CLC's decisions (23 Dec 2026):** 1 all staff clock in except directors (part-timers and interns too); 2 outside the area blocked by default, changeable;
+  3 phone location + device binding by default, rotating QR at a centre can be added (A4); 4 fixed hours per centre by default, changeable, with exceptions
+  per person; 5 payroll uses overtime, part-time hours, unpaid absence and attendance allowance, plus lateness as an option where applicable — exact minutes
+  only, as unearned wages, switched on per company only after the handbook / LOEC clause is in place and staff have acknowledged it; automatic lateness
+  warnings to staff in the app (total late time) and reminder notifications for not clocking in / out; 6 the current attendance app keeps running and its
+  monthly Excel is imported (CLC sends a sample later); 7 CMS leave switched on alongside the other leave system until stable. No grace minutes by default
+  (editable). Centre addresses: Taska Genius Eden (E1, E6, E7) No 63 Jalan Indah 19/1; Tadika Genius Eden (E3) No 83 Jalan Indah 19/3; Tadika Happy Dino (E3+)
+  No 1 Jalan Indah 10/1; Eden Childcare Center (E10, E11) No 22A & 24A Jalan Indah 16/5; HQ (E8, E9) No 14A & 14B Jalan Indah 15/1 — all Taman Bukit Indah,
+  81200 Johor Bahru. Hours editable (defaults: centres 08:00–18:00, Eden Childcare 08:00–20:00, HQ 09:00–18:00, Mon–Fri).
+- **Phase A1 built (v2026.12.23-22:35):** My Attendance (clock in / out, notice and consent, month view with lateness, corrections), HR Attendance (live board, records,
+  corrections, phones, centres & hours with map pins, people, settings), "switch on My Attendance and My Leave for everyone who clocks in".
+- **Needs confirmation / to do next:** place the 5 map pins (stand inside each centre and tap *Use my location here*); confirm each centre's hours, working
+  days (Saturdays?) and break; part-timers' and shift workers' own hours; A2 = reminders (push notifications), lateness warnings settings, monthly timesheet
+  approval and lock, Excel import of the current app; A3 = payroll link; A4 = QR at the centre, reports, KPI link; handbook / LOEC clause before any
+  lateness deduction.
 - **Decisions needed from CLC before building:**
   1. Who clocks in (all staff, or exclude directors / HQ; part-timers and interns?).
   2. Outside the area: block, or allow with a reason and flag.
