@@ -6191,7 +6191,13 @@
     const month = q.get('m') || null; const dev = attDevice();
     el.innerHTML = `${pageHead(item)}<div id="ma-body">${loading()}</div>`;
     let D; try { D = await API.rpc('cms_att_me', { p_device: dev, p_month: month }); } catch (e) { $('#ma-body', el).innerHTML = errorCard(e.message); wireRetry(el); return; }
+    if (D.inactive) {
+      $('#ma-body', el).innerHTML = `<section class="card"><div class="empty">${icon('clock')}<h3>${D.blocked ? 'Attendance is switched off for you' : D.mode === 'off' ? 'Attendance is switched off' : 'Attendance is in a test run'}</h3>
+        <p class="muted">${D.blocked ? 'HR has switched clocking in off for you. Ask HR if this is not right.' : D.mode === 'off' ? 'Clocking in is not in use at the moment. You will see it here once HR switches it on.' : 'Only the people testing it can clock in for now. You will be able to clock in here once it goes live.'}</p></div></section>`;
+      return;
+    }
     const P = D.plan || {}; const T = D.today_day || {};
+    const testNote = D.mode === 'test' ? `<div class="info-box">${icon('help')}<div><b>Test run.</b> Your records are marked as tests and are cleared when attendance goes live.</div></div>` : '';
     if (D.consent_needed) {
       $('#ma-body', el).innerHTML = `<section class="card"><div class="card-head"><h3>${icon('shield')}Before you start</h3><span class="muted small">Version ${esc(D.notice?.version || '')}</span></div>
         <div class="att-notice">${String(D.notice?.text || '').split('\n').map((l, i) => i === 0 ? `<p><b>${esc(l)}</b></p>` : `<p>${esc(l)}</p>`).join('')}</div>
@@ -6220,7 +6226,7 @@
     const dutyBox = T.duty_overdue ? `<div class="warn-box">${icon('bell')}<div><b>You have been out on duty for ${attHM((T.duty || []).slice(-1)[0]?.minutes)}.</b> Tap <b>I'm back</b> when you return.</div></div>` : '';
     const dutyNow = onDuty ? (T.duty || []).slice(-1)[0] : null;
     $('#ma-body', el).innerHTML = `
-      ${devNote}${notReq}${lateBox}${dutyBox}
+      ${testNote}${devNote}${notReq}${lateBox}${dutyBox}
       <section class="card att-hero">
         <div class="att-clock"><b id="ma-time">${fmtTime(new Date())}</b><span>${esc(fmtDate(new Date()))}</span></div>
         <div class="att-plan">${P.site ? `${icon('building')}<span><b>${esc(P.site)}</b><small>${P.work_start ? `Today ${esc(P.work_start)}–${esc(P.work_end)}` : ''}${T.workday === false ? ' · not a working day for you' : ''}</small></span>` : `<span class="muted">No workplace set yet. Ask HR.</span>`}</div>
@@ -6350,7 +6356,9 @@
     el.innerHTML = `${pageHead(item)}<div class="toolbar att-tabs"><div class="seg">${ATT_TABS.filter(([k]) => k !== 'settings' || can('attendance', 'A')).map(([k, l]) => `<button type="button" data-tab="${k}" class="${tab === k ? 'on' : ''}">${esc(l)}<span data-cnt="${k}"></span></button>`).join('')}</div></div><div id="at-body">${loading()}</div>`;
     $$('[data-tab]', el).forEach((b) => b.addEventListener('click', () => go({ tab: b.dataset.tab, d: null, from: null, to: null, p: null, st: null })));
     const body = $('#at-body', el);
+    if (!state.attPending) await loadAttPending();
     const P = state.attPending || {};
+    if (P.mode && P.mode !== 'live') body.insertAdjacentHTML('beforebegin', `<div class="${P.mode === 'off' ? 'err-box' : 'info-box'} att-mode-box">${icon(P.mode === 'off' ? 'lock' : 'help')}<div><b>${P.mode === 'off' ? 'Attendance is switched off.' : 'Test run.'}</b> ${P.mode === 'off' ? 'Nobody can clock in.' : 'Only the testers can clock in, and only they appear on the board; their records are marked as tests and are cleared when it goes live.'}${can('attendance', 'A') ? ' <a href="#/attendance?tab=settings">Change</a> · <a href="#/attendance?tab=people&v=tester">Testers</a>' : ''}</div></div>`);
     if (P.hr_corrections) $('[data-cnt="corrections"]', el).textContent = ` ${P.hr_corrections}`;
     if (P.hr_devices) $('[data-cnt="phones"]', el).textContent = ` ${P.hr_devices}`;
     const canE = can('attendance', 'E'); const canA = can('attendance', 'A');
@@ -6388,7 +6396,7 @@
     body.innerHTML = `
       ${pinsMissing.length ? `<div class="warn-box">${icon('building')}<div><b>Place the map pin for ${pinsMissing.map((s) => esc(s.name)).join(', ')}.</b> Until a centre's pin is placed, clock-ins there are not checked against the area (they are recorded and marked). <a href="#/attendance?tab=sites">Centres & hours</a></div></div>` : ''}
       ${B.pending.devices || B.pending.corrections ? `<div class="warn-box">${icon('bell')}<div>${[B.pending.devices ? `<a href="#/attendance?tab=phones">${B.pending.devices} new phone${B.pending.devices === 1 ? '' : 's'} to approve</a>` : '', B.pending.corrections ? `<a href="#/attendance?tab=corrections">${B.pending.corrections} correction${B.pending.corrections === 1 ? '' : 's'} waiting</a>` : ''].filter(Boolean).join(' · ')}</div></div>` : ''}
-      <section class="kpis small att-kpis">${K.map(([l, t, ic, v]) => `<div class="kpi ${t}"><span class="kpi-ic">${icon(ic)}</span><div><span class="kpi-label">${esc(l)}</span><b class="kpi-val">${num(v)}</b><span class="kpi-note">of ${num(ppl.length)} who clock in</span></div></div>`).join('')}</section>
+      <section class="kpis small att-kpis">${K.map(([l, t, ic, v]) => `<div class="kpi ${t}"><span class="kpi-ic">${icon(ic)}</span><div><span class="kpi-label">${esc(l)}</span><b class="kpi-val">${num(v)}</b><span class="kpi-note">of ${num(ppl.length)} ${B.mode === 'test' ? 'tester' + (ppl.length === 1 ? '' : 's') : 'who clock in'}</span></div></div>`).join('')}</section>
       <section class="card">
         <div class="toolbar">
           <input type="date" id="ab-d" value="${esc(B.date)}" max="${esc(B.today)}" aria-label="Day">
@@ -6407,7 +6415,7 @@
         <td>${attTime(p.day.first_in)}</td><td>${attTime(p.day.last_out)}</td><td class="nowrap">${attWorked(p.day)}</td>
         <td class="nowrap">${p.month_late?.count ? `${num(p.month_late.count)}× · ${attHM(p.month_late.minutes)}` : '—'}</td>
         <td>${p.day.flagged ? attFlags([...new Set((p.day.records || []).flatMap((r) => r.flags))]) : ''}</td>
-        <td>${canE ? `<button type="button" class="btn sm ghost" data-add="${esc(p.person_id)}" data-name="${esc(p.name)}">Add record…</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="10" class="muted">Nobody here</td></tr>';
+        <td>${canE ? `<button type="button" class="btn sm ghost" data-add="${esc(p.person_id)}" data-name="${esc(p.name)}">Add record…</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="10" class="muted">${B.mode === 'off' ? 'Attendance is switched off.' : B.mode === 'test' && !ppl.length ? 'No testers yet. Tick testers in the People tab.' : 'Nobody here'}</td></tr>`;
       $$('[data-add]', body).forEach((b) => b.addEventListener('click', () => attHrRecord(b.dataset.add, b.dataset.name, B.date)));
     };
     draw();
@@ -6427,7 +6435,7 @@
         ${canE && q.get('p') ? `<button type="button" class="btn sm" id="ar-add">${icon('plus')}Add record…</button>` : ''}</div>
       <div class="table-wrap fill"><table class="data"><thead><tr><th>Time</th><th>Name</th><th>Record</th><th>Where</th><th>Marks</th><th>Phone</th><th></th></tr></thead><tbody>
         ${R.map((r) => `<tr class="${r.voided ? 'void' : ''}"><td class="nowrap">${dtShort(r.at)}${r.work_date !== new Date(r.at).toLocaleDateString('en-CA') ? `<small class="sub">for ${dShort(r.work_date)}</small>` : ''}</td><td><b>${esc(UP(r.name))}</b><small class="sub">${esc(r.employee_id || '')}</small></td>
-          <td>${esc(attKind(r.kind))}${r.source !== 'phone' ? ` <span class="tag xs">${esc(r.source)}</span>` : ''}${r.voided ? `<small class="sub"><span class="tag bad xs">Void</span> ${esc(r.voided_reason || '')}</small>` : ''}</td>
+          <td>${esc(attKind(r.kind))}${r.source !== 'phone' ? ` <span class="tag xs">${esc(r.source)}</span>` : ''}${r.is_test ? ' <span class="tag xs">test</span>' : ''}${r.voided ? `<small class="sub"><span class="tag bad xs">Void</span> ${esc(r.voided_reason || '')}</small>` : ''}</td>
           <td>${esc(r.site || '')}${r.distance_m != null ? `<small class="sub">${num(r.distance_m)} m away · GPS ±${num(r.accuracy_m)} m${r.lat ? ` · <a href="https://www.google.com/maps?q=${r.lat},${r.lng}" target="_blank" rel="noopener">map</a>` : ''}</small>` : ''}</td>
           <td>${attFlags(r.flags)}${r.reason ? `<small class="sub">${esc(r.reason)}</small>` : ''}</td><td class="small">${esc(r.device || '')}${r.device_status && r.device_status !== 'active' ? ` <span class="tag warn xs">${esc(r.device_status)}</span>` : ''}</td>
           <td>${canE && !r.voided ? `<button type="button" class="btn sm ghost" data-void="${esc(r.id)}">Void…</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">No records in this period</td></tr>'}
@@ -6537,29 +6545,52 @@
   async function attPeople(body, canE, canA) {
     const S = await API.rpc('cms_att_setup');
     const ppl = S.people.map((p) => upKeys(p, 'name'));
-    const f = { q: '', v: 'all' };
-    const V = [['all', 'All'], ['clock', 'Clock in'], ['exempt', 'Do not clock in'], ['off', 'Not switched on'], ['noconsent', 'Notice not agreed']];
-    const inV = (p, v) => v === 'all' || (v === 'clock' ? p.plan.required : v === 'exempt' ? !p.plan.required : v === 'off' ? p.plan.required && !p.self_on : p.plan.required && p.self_on && !p.consent);
+    const q0 = new URLSearchParams(location.hash.split('?')[1] || '');
+    const V = [['all', 'All'], ['clock', 'Clock in'], ['exempt', 'Do not clock in'], ['tester', 'Testers'], ['blocked', 'Switched off'], ['off', 'Page not on'], ['noconsent', 'Notice not agreed']];
+    const f = { q: '', v: V.some((x) => x[0] === q0.get('v')) ? q0.get('v') : 'all' }; const sel = new Set();
+    const inV = (p, v) => v === 'all' || (v === 'clock' ? p.plan.required : v === 'exempt' ? !p.plan.required : v === 'tester' ? p.tester : v === 'blocked' ? p.blocked
+      : v === 'off' ? p.plan.required && !p.self_on : p.plan.required && p.self_on && !p.consent);
+    const modeTxt = { off: 'Off: nobody clocks in', test: 'Test run: only testers clock in', live: 'Live: everyone who clocks in, except anyone switched off' }[S.mode] || '';
     const off = ppl.filter((p) => p.plan.required && (!p.self_on || !p.leave_on)).length;
     body.innerHTML = `${canA && off ? `<div class="warn-box">${icon('users')}<div><b>${off} ${off === 1 ? 'person who clocks in does' : 'people who clock in do'} not have My Attendance or My Leave switched on yet.</b>
         <div class="btn-row"><button type="button" class="btn sm primary" id="ap-all">Switch on My Attendance and My Leave for everyone who clocks in</button></div>
         <small class="muted">Leave applied for in the CMS runs alongside the other leave system until you say it is stable; HR still enters approved leave in payroll.</small></div></div>` : ''}
       <section class="card"><div class="toolbar"><label class="search-in">${icon('search')}<input id="ap-q" type="search" placeholder="Name or Employee ID" aria-label="Search"></label>
         <div class="seg">${V.map(([k, l]) => `<button type="button" data-v="${k}" class="${f.v === k ? 'on' : ''}">${esc(l)} <span>${ppl.filter((p) => inV(p, k)).length}</span></button>`).join('')}</div></div>
-      <div class="table-wrap fill"><table class="data"><thead><tr><th>Name</th><th>Centre</th><th>Hours</th><th>Days</th><th>Clocks in</th><th>Ready</th><th></th></tr></thead><tbody id="ap-rows"></tbody></table></div>
-      <p class="muted small">Hours come from (in order): the person's own hours set here, their employee record, or their centre. Directors do not clock in (Settings) but can test the buttons. Ready = My Attendance switched on, CMS login, notice agreed, phone registered.</p></section>`;
+      <p class="small att-modeline">${icon('clock')}<span>Main switch: <b>${esc(modeTxt)}</b>${canA ? ' · <a href="#/attendance?tab=settings">change</a>' : ''}</span></p>
+      ${canA ? `<div class="att-bulk" id="ap-bulk" hidden><b id="ap-n"></b><button type="button" class="btn sm" data-bulk="tester1">Make testers</button><button type="button" class="btn sm" data-bulk="tester0">Remove as testers</button>
+        <button type="button" class="btn sm" data-bulk="block1">Switch off</button><button type="button" class="btn sm" data-bulk="block0">Switch back on</button><button type="button" class="btn sm ghost" data-bulk="clear">Clear</button></div>` : ''}
+      <div class="table-wrap fill"><table class="data"><thead><tr>${canA ? '<th class="chk-col"><input type="checkbox" id="ap-all-sel" aria-label="Select all shown"></th>' : ''}<th>Name</th><th>Centre</th><th>Hours</th><th>Days</th><th>Clocks in</th><th>Switch</th><th>Ready</th><th></th></tr></thead><tbody id="ap-rows"></tbody></table></div>
+      <p class="muted small">Switch: <b>Tester</b> = can clock in during a test run (anyone, including admins and directors); <b>Switched off</b> = left out even when attendance is live. Hours come from (in order): the person's own hours set here, their employee record, or their centre. Directors do not clock in (Settings) but can test the buttons. Ready = My Attendance switched on, CMS login, notice agreed, phone registered.</p></section>`;
+    const shown = () => { const t = f.q.trim().toLowerCase(); return ppl.filter((p) => inV(p, f.v) && (!t || `${p.name} ${p.employee_id || ''}`.toLowerCase().includes(t))); };
+    const bulkBar = () => { const b = $('#ap-bulk', body); if (!b) return; b.hidden = !sel.size; $('#ap-n', body).textContent = `${sel.size} selected`; };
     const draw = () => {
-      const t = f.q.trim().toLowerCase();
-      $('#ap-rows', body).innerHTML = ppl.filter((p) => inV(p, f.v) && (!t || `${p.name} ${p.employee_id || ''}`.toLowerCase().includes(t))).map((p) => `<tr>
+      $('#ap-rows', body).innerHTML = shown().map((p) => `<tr>
+        ${canA ? `<td class="chk-col"><input type="checkbox" data-sel="${esc(p.person_id)}" ${sel.has(p.person_id) ? 'checked' : ''} aria-label="Select"></td>` : ''}
         <td><b>${esc(p.name)}</b><small class="sub">${esc([p.employee_id, p.department, p.position, p.employment_type].filter(Boolean).join(' · '))}</small></td>
         <td>${esc(p.plan.site || '—')}${p.override?.site_id ? ' <span class="tag xs">set here</span>' : ''}</td>
         <td class="nowrap">${esc(p.plan.work_start || '')}–${esc(p.plan.work_end || '')}<small class="sub">${esc(p.plan.hours_from === 'person' ? 'set here' : p.plan.hours_from === 'employee record' ? 'employee record' : 'centre')}</small></td>
         <td class="small">${esc(ATT_WD.filter(([n]) => (p.plan.work_days || []).includes(n)).map(([, l]) => l).join(' '))}</td>
         <td>${p.plan.required ? '<span class="tag ok xs">Yes</span>' : `<span class="tag xs">No${p.director && !p.override ? ' (director)' : ''}</span>`}</td>
+        <td>${[p.tester ? '<span class="tag info xs">Tester</span>' : '', p.blocked ? '<span class="tag bad xs">Switched off</span>' : '', p.active ? '<span class="tag ok xs">Can clock in now</span>' : ''].filter(Boolean).join(' ') || '<span class="muted small">—</span>'}</td>
         <td class="small">${p.plan.required ? [p.self_on ? '' : 'not switched on', p.linked ? '' : 'no login', p.consent ? '' : 'notice', p.phones ? '' : 'no phone'].filter(Boolean).map((x) => `<span class="tag warn xs">${x}</span>`).join(' ') || '<span class="tag ok xs">Ready</span>' : ''}</td>
-        <td>${canE ? `<button type="button" class="btn sm ghost" data-ed="${esc(p.person_id)}">Edit…</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">Nobody</td></tr>';
-      $$('[data-ed]', body).forEach((b) => b.addEventListener('click', () => attPersonEdit(ppl.find((p) => p.person_id === b.dataset.ed), S.sites)));
+        <td>${canE ? `<button type="button" class="btn sm ghost" data-ed="${esc(p.person_id)}">Edit…</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="${canA ? 9 : 8}" class="muted">Nobody</td></tr>`;
+      $$('[data-ed]', body).forEach((b) => b.addEventListener('click', () => attPersonEdit(ppl.find((p) => p.person_id === b.dataset.ed), S.sites, canA)));
+      $$('[data-sel]', body).forEach((c) => c.addEventListener('change', () => { if (c.checked) sel.add(c.dataset.sel); else sel.delete(c.dataset.sel); bulkBar(); }));
+      const all = $('#ap-all-sel', body); if (all) { const ids = shown().map((p) => p.person_id); all.checked = ids.length > 0 && ids.every((i) => sel.has(i)); }
+      bulkBar();
     };
+    $('#ap-all-sel', body)?.addEventListener('change', (e) => { shown().forEach((p) => (e.target.checked ? sel.add(p.person_id) : sel.delete(p.person_id))); draw(); });
+    $$('[data-bulk]', body).forEach((b) => b.addEventListener('click', async () => {
+      const k = b.dataset.bulk; if (k === 'clear') { sel.clear(); draw(); return; }
+      const arg = { tester1: { p_tester: true }, tester0: { p_tester: false }, block1: { p_blocked: true }, block0: { p_blocked: false } }[k];
+      const label = { tester1: 'Make testers', tester0: 'Remove as testers', block1: 'Switch off', block0: 'Switch back on' }[k];
+      const names = ppl.filter((p) => sel.has(p.person_id)).map((p) => p.name);
+      let res = null;
+      const ok = await confirmBox(`${label} · ${names.length} ${names.length === 1 ? 'person' : 'people'}`, `${esc(names.slice(0, 12).join(', '))}${names.length > 12 ? ` and ${names.length - 12} more` : ''}.${k === 'tester1' ? '<br>Their My Attendance page is switched on as well.' : k === 'block1' ? '<br>They cannot clock in, and are left off the board, even when attendance is live.' : ''}`, label, k === 'block1',
+        async () => { res = await API.rpc('cms_att_access_set', { p_people: [...sel], p_tester: arg.p_tester ?? null, p_blocked: arg.p_blocked ?? null }); });
+      if (ok) { toast(`Saved for ${res.changed}`); loadAttPending(); render(); }
+    }));
     draw();
     $('#ap-q', body).addEventListener('input', (e) => { f.q = e.target.value; draw(); });
     $$('[data-v]', body).forEach((b) => b.addEventListener('click', () => { f.v = b.dataset.v; $$('[data-v]', body).forEach((x) => x.classList.toggle('on', x === b)); draw(); }));
@@ -6567,13 +6598,15 @@
       let res = null;
       const ok = await confirmBox('Switch on for everyone who clocks in', 'My Attendance and My Leave are switched on for every active person who clocks in. Admins and directors also get My Attendance (not leave) so they can test it; their clock-ins are marked as tests. Each person can then clock in from their phone and apply for leave in the CMS.', 'Switch on', false,
         async () => { res = await API.rpc('cms_att_enable_all', { p_leave: true }); });
-      if (ok) { toast(`Switched on: attendance ${res.attendance}, leave ${res.leave}`); render(); }
+      if (ok) { toast(`Switched on: attendance ${res.attendance}, leave ${res.leave}${S.mode !== 'live' ? '. They can clock in once attendance is live.' : ''}`); render(); }
     });
   }
-  async function attPersonEdit(p, sites) {
+  async function attPersonEdit(p, sites, canA) {
     const o = p.override || {};
     const ok = await modal({ title: `Attendance · ${p.name}`, ok: 'Save',
       body: `<div class="grid-2 tight"><label class="fld fld-2"><span>&nbsp;</span><label class="chk"><input type="checkbox" name="req" ${p.plan.required ? 'checked' : ''}> Clocks in</label></label>
+        ${canA ? `<label class="fld"><span>&nbsp;</span><label class="chk"><input type="checkbox" name="tester" ${p.tester ? 'checked' : ''}> Tester (can clock in during a test run)</label></label>
+        <label class="fld"><span>&nbsp;</span><label class="chk"><input type="checkbox" name="blocked" ${p.blocked ? 'checked' : ''}> Switched off (even when live)</label></label>` : ''}
         <label class="fld fld-2"><span>Centre</span><select name="site"><option value="">From their department (${esc(p.department || '—')})</option>${sites.filter((s) => s.is_active).map((s) => `<option value="${esc(s.id)}" ${o.site_id === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
         <label class="fld"><span>Own start time</span><input name="start" type="time" value="${esc((o.work_start || '').slice(0, 5))}"></label><label class="fld"><span>Own end time</span><input name="end" type="time" value="${esc((o.work_end || '').slice(0, 5))}"></label>
         <div class="fld fld-2"><span>Own working days (leave all unticked to use the centre's)</span><div class="chk-row">${ATT_WD.map(([n, l]) => `<label class="chk"><input type="checkbox" name="wd" value="${n}" ${(o.work_days || []).includes(n) ? 'checked' : ''}> ${l}</label>`).join('')}</div></div>
@@ -6584,12 +6617,20 @@
         if ((f.start.value && !f.end.value) || (!f.start.value && f.end.value)) throw new Error('Give both the start and the end time, or neither.');
         await API.rpc('cms_att_person_save', { p_person: p.person_id, p: { required: f.req.checked, site_id: f.site.value || null, work_start: f.start.value || null, work_end: f.end.value || null,
           work_days: $$('input[name=wd]:checked', f).map((x) => Number(x.value)), break_min: f.brk.value === '' ? null : Number(f.brk.value), note: f.note.value } });
+        if (canA && (f.tester.checked !== !!p.tester || f.blocked.checked !== !!p.blocked)) {
+          await API.rpc('cms_att_access_set', { p_people: [p.person_id], p_tester: f.tester.checked !== !!p.tester ? f.tester.checked : null, p_blocked: f.blocked.checked !== !!p.blocked ? f.blocked.checked : null });
+        }
       } });
     if (ok) { toast('Saved'); render(); }
   }
   async function attSettings(body) {
     const S = await API.rpc('cms_att_setup'); const s = S.settings;
-    body.innerHTML = `<section class="card"><form id="at-set" class="grid-2 tight">
+    const MODES = [['off', 'Off', 'Nobody clocks in. Nothing is checked or warned.'], ['test', 'Test run', 'Only the testers clock in and appear on the board, get warnings and the bell; their records are marked test.'], ['live', 'Live', 'Everyone who clocks in, except anyone switched off one by one.']];
+    const testers = S.people.filter((p) => p.tester); const nTest = Number(S.test_records || 0) + Number(S.test_corrections || 0);
+    body.innerHTML = `<section class="card"><div class="card-head"><h3>${icon('clock')}Clock in / out: main switch</h3><span class="muted small">Covers clocking, lunch and duty, corrections, warnings, the bell, the board and the team view (not leave)</span></div>
+        <div class="att-modes">${MODES.map(([k, l, d]) => `<button type="button" class="att-mode ${S.mode === k ? 'on' : ''}" data-mode="${k}"><b>${esc(l)}</b><small>${esc(d)}</small></button>`).join('')}</div>
+        <p class="small">Testers: ${testers.length ? testers.map((p) => `<b>${esc(UP(p.name))}</b>`).join(', ') : '<span class="muted">none</span>'} · <a href="#/attendance?tab=people&v=tester">choose testers</a>${nTest ? ` · ${num(S.test_records)} test record${Number(S.test_records) === 1 ? '' : 's'} so far` : ''}</p></section>
+      <section class="card"><form id="at-set" class="grid-2 tight">
         <label class="fld"><span>Grace minutes before a clock-in counts as late</span><input name="grace" type="number" min="0" max="60" value="${esc(String(s.grace_minutes ?? 0))}"></label>
         <label class="fld"><span>A new phone</span><select name="dev"><option value="block" ${s.new_device === 'block' ? 'selected' : ''}>Cannot clock in until HR approves it</option><option value="allow" ${s.new_device === 'allow' ? 'selected' : ''}>Can clock in; marked for HR</option></select></label>
         <label class="fld"><span>Mark GPS accuracy worse than (m)</span><input name="acc" type="number" min="20" max="1000" value="${esc(String(s.accuracy_flag_m ?? 100))}"></label>
@@ -6608,6 +6649,15 @@
           <small class="muted">Staff pick one of these; "Other" asks them for details.</small></div>
         <div class="fld-2 btn-row"><button type="submit" class="btn primary">Save settings</button></div></form></section>
       <section class="card"><div class="card-head"><h3>Notice staff agree to</h3><span class="muted small">Version ${esc(s.notice?.version || '')}</span></div><div class="att-notice">${String(s.notice?.text || '').split('\n').map((l) => `<p>${esc(l)}</p>`).join('')}</div></section>`;
+    $$('[data-mode]', body).forEach((b) => b.addEventListener('click', async () => {
+      const m = b.dataset.mode; if (m === S.mode) return;
+      let res = null;
+      const msg = m === 'live' ? `Everyone who clocks in can clock in from now on, and lateness, absence and warnings count for them.${nTest ? `<br><b>${num(S.test_records)} test record${Number(S.test_records) === 1 ? '' : 's'} and ${num(S.test_corrections)} test correction${Number(S.test_corrections) === 1 ? '' : 's'} will be deleted</b> so the month starts clean. This cannot be undone.` : ''}`
+        : m === 'test' ? `Only the testers (${testers.length}) can clock in. Records from now on are marked as tests.` : 'Nobody can clock in until you switch it on again. Records already made are kept.';
+      const ok = await confirmBox(`Switch attendance to ${MODES.find((x) => x[0] === m)[1]}?`, msg, m === 'live' ? 'Go live' : m === 'test' ? 'Start test run' : 'Switch off', m !== 'test',
+        async () => { res = await API.rpc('cms_att_mode_set', { p_mode: m, p_clear_test: true }); });
+      if (ok) { toast(`Attendance: ${MODES.find((x) => x[0] === m)[1]}${res.cleared_records + res.cleared_corrections ? ` · cleared ${res.cleared_records} test records` : ''}`); await loadAttPending(); render(); }
+    }));
     const reasons = Array.isArray(s.duty_reasons) ? [...s.duty_reasons] : [];
     const drawR = () => {
       $('#at-reasons', body).innerHTML = reasons.map((r, i) => `<span class="att-reason"><input data-ri="${i}" value="${esc(r)}" maxlength="60" aria-label="Reason"><button type="button" class="btn sm ghost" data-rdel="${i}" aria-label="Remove">×</button></span>`).join('') || '<span class="muted small">No reasons yet</span>';

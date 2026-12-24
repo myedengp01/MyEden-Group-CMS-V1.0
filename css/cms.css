@@ -1637,3 +1637,19 @@ table.data tr.void td { opacity: .55; }
 #at-set h4 small { font-weight: 500; }
 #at-set .btn-row #at-rnew { max-width: 280px; }
 #at-set > .btn-row .btn { flex: 0 0 auto; width: auto; min-width: 200px; }
+/* PRI-012 · attendance main switch and per-person switch */
+.tag.info { background: rgba(44,134,240,.12); color: #1d5fae; border-color: transparent; }
+:root[data-theme="dark"] .tag.info { color: #8fc0ff; }
+.att-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 8px; }
+.att-mode { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 12px 14px; border: 2px solid var(--line); border-radius: 14px; background: var(--card, #fff); color: inherit; cursor: pointer; font: inherit; }
+.att-mode b { font-size: 15px; } .att-mode small { color: var(--mute); line-height: 1.4; }
+.att-mode.on { border-color: var(--blue, #2c86f0); background: rgba(44,134,240,.07); }
+.att-mode.on b::before { content: "● "; color: var(--blue, #2c86f0); }
+.att-modeline { display: flex; gap: 6px; align-items: center; margin: 0 0 10px; } .att-modeline .ic { width: 16px; height: 16px; color: var(--mute); }
+.att-bulk { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 10px; border-radius: 12px; background: var(--soft); margin-bottom: 10px; }
+.att-bulk[hidden] { display: none; }
+.att-bulk b { margin-right: 6px; }
+th.chk-col, td.chk-col { width: 34px; }
+.att-mode-box { display: flex; gap: 8px; align-items: flex-start; }
+.empty h3 { margin: 0 0 6px; color: var(--ink); }
+@media (max-width: 700px) { .att-modes { grid-template-columns: 1fr; } }

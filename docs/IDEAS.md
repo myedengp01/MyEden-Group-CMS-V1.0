@@ -367,6 +367,11 @@ handbook and printed manuals, name tags, anything else HR/Admin adds (item types
 - Settings: daily warning on/off, break threshold, duty overdue minutes, reminder minutes, duty reasons editor.
 - Migration `20261224_cms_attendance_a2a.sql`.
 
+### Main switch — built in v2026.12.24-16:20
+- CLC 2026-12-24: clock in/out on/off for everyone or by individual; selected individuals (admins or anyone) can test run, covering all interconnected functions.
+- Modes Off / Test run / Live; per person Tester and Switched off. Going Live clears test records (CLC: clear). Leave is not part of the switch (CLC: no). Testers count as late against their real hours (CLC: yes). Started in Test run (CLC: test).
+- Reminders (A2c), QR/kiosk (A2b) and timesheet/payroll (A2d/A3) must use the same rule (`private.cms_att_active`).
+
 ### Still to do
 - **A2b** QR (rotating code on a centre screen, centre-only account, refused vs grace-with-reason per centre) + optional kiosk (name + PIN + photo kept 30 days).
 - **A2c** phone reminders (web push; iPhone needs the app on the home screen) and the daily lateness notification.
