@@ -1621,3 +1621,19 @@ table.kv th { text-align: left; width: 140px; color: var(--mute); font-weight: 6
 .att-tabs { margin-bottom: 12px; }
 table.data tr.void td { opacity: .55; }
 @media (max-width: 700px) { .kpis.small.att-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .att-clock b { font-size: 40px; } }
+/* PRI-012 A2a · lunch / duty buttons, info note, duty reasons editor */
+.info-box { padding: 10px 12px; border-radius: 11px; font-size: 13.5px; margin: 10px 0 14px; background: rgba(44,134,240,.10); color: #1d5fae; display: flex; gap: 8px; align-items: flex-start; }
+:root[data-theme="dark"] .info-box { color: #8fc0ff; }
+.att-sub { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.att-sub .btn { min-width: 150px; justify-content: center; }
+.att-dutynow { margin: 0; color: #8a4a0c; font-weight: 600; }
+:root[data-theme="dark"] .att-dutynow { color: #f5b06c; }
+.att-reasons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.att-reason { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 4px 2px 10px; background: var(--soft); }
+.att-reason input { border: 0; background: transparent; padding: 4px 0; width: auto; min-width: 60px; field-sizing: content; font: inherit; }
+.att-reason .btn { padding: 2px 8px; min-height: 0; }
+#at-set h4, #at-set .fld-2 { grid-column: 1 / -1; }
+#at-set h4 { margin: 12px 0 0; font-size: 14px; display: flex; gap: 8px; align-items: baseline; }
+#at-set h4 small { font-weight: 500; }
+#at-set .btn-row #at-rnew { max-width: 280px; }
+#at-set > .btn-row .btn { flex: 0 0 auto; width: auto; min-width: 200px; }

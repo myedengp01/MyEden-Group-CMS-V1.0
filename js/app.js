@@ -6150,8 +6150,14 @@
   // Staff clock in / out from the phone: server time, the phone's location at that moment (no tracking), the centre's area and
   // a registered phone (a new phone needs HR approval). Corrections add a new record; the old one is kept as void.
   const ATT_ST = { in: ['In', 'ok'], out: ['Clocked out', 'ok'], no_out: ['No clock-out', 'bad'], absent: ['Absent', 'bad'], leave: ['On leave', ''], holiday: ['Holiday', ''],
-    off: ['Off day', ''], not_yet: ['Not in yet', 'warn'], future: ['—', ''] };
-  const ATT_FLAG = { outside: 'Outside the area', low_accuracy: 'Poor GPS', pin_not_set: 'Centre pin not set yet', new_device: 'New phone', correction: 'Correction' };
+    off: ['Off day', ''], not_yet: ['Not in yet', 'warn'], future: ['—', ''], lunch: ['At lunch', ''], duty: ['Out on duty', 'warn'] };
+  const ATT_FLAG = { outside: 'Outside the area', low_accuracy: 'Poor GPS', pin_not_set: 'Centre pin not set yet', new_device: 'New phone', correction: 'Correction',
+    not_required: 'Test (does not need to clock in)', duty_not_back: 'Clocked out while out on duty' };
+  // A2a (v2026.12.24): lunch out/back is a log only (the fixed break is deducted); going out on duty needs a reason and counts as work
+  const ATT_KIND = { in: 'Clock in', out: 'Clock out', lunch_out: 'Lunch out', lunch_in: 'Back from lunch', duty_out: 'Out on duty', duty_back: 'Back from duty' };
+  const attKind = (k) => ATT_KIND[k] || k;
+  const attHM = (m) => { m = Math.max(0, Math.round(Number(m) || 0)); const h = Math.floor(m / 60); const r = m % 60; return h ? `${h} h${r ? ` ${r} min` : ''}` : `${r} min`; };
+  const attWorked = (d) => (d?.worked_min != null ? attHM(d.worked_min) : '—');
   const ATT_WD = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [7, 'Sun']];
   const attTag = (day) => { const s = ATT_ST[day?.status] || [day?.status || '—', '']; return `<span class="tag ${s[1]} xs">${esc(day?.status === 'leave' && day.leave ? `Leave: ${day.leave}` : day?.status === 'holiday' && day.holiday ? day.holiday : s[0])}</span>`; };
   const attTime = (s) => (s ? fmtTime(new Date(s)) : '—');
@@ -6198,33 +6204,51 @@
       });
       return;
     }
-    const isIn = T.status === 'in';
+    const isIn = ['in', 'lunch', 'duty'].includes(T.status);
+    const atLunch = T.status === 'lunch'; const onDuty = !!T.duty_open;
+    const ML = D.month_late || { count: 0, minutes: 0 };
     const days = (D.days || []);
     const m0 = new Date(`${D.month}T00:00:00`); const prev = new Date(m0); prev.setMonth(prev.getMonth() - 1); const next = new Date(m0); next.setMonth(next.getMonth() + 1);
     const ym = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
     const sum = { late: days.filter((d) => d.late_min > 0), absent: days.filter((d) => d.status === 'absent'), noout: days.filter((d) => d.status === 'no_out') };
-    const lateMin = sum.late.reduce((a, d) => a + d.late_min, 0);
     const devNote = D.device?.status === 'pending' ? `<div class="warn-box">${icon('phone')}<div><b>This phone is waiting for HR approval.</b> You can clock in from it once HR approves it, or use your usual phone.</div></div>`
       : D.device?.status === 'revoked' ? `<div class="warn-box">${icon('phone')}<div><b>This phone has been removed from your attendance.</b> Ask HR.</div></div>`
       : D.device?.status === 'new' && D.new_device_policy === 'block' ? `<div class="warn-box">${icon('phone')}<div><b>This is not the phone you usually clock in with.</b> Clocking in here sends it to HR for approval first.</div></div>` : '';
+    const notReq = P.required === false ? `<div class="info-box">${icon('help')}<div><b>You do not need to clock in.</b> You can still use these buttons to try them; your records are marked as tests and are left out of the HR board.</div></div>` : '';
+    const lateBox = P.required !== false && D.late_warning_daily !== false && T.late_min > 0
+      ? `<div class="warn-box att-late">${icon('clock')}<div><b>You were late ${attHM(T.late_min)} today</b> (start ${esc(T.work_start || P.work_start || '')}, clocked in ${attTime(T.first_in)}).<br>This month: late ${num(ML.count)} time${ML.count === 1 ? '' : 's'}, ${attHM(ML.minutes)} in total.</div></div>` : '';
+    const dutyBox = T.duty_overdue ? `<div class="warn-box">${icon('bell')}<div><b>You have been out on duty for ${attHM((T.duty || []).slice(-1)[0]?.minutes)}.</b> Tap <b>I'm back</b> when you return.</div></div>` : '';
+    const dutyNow = onDuty ? (T.duty || []).slice(-1)[0] : null;
     $('#ma-body', el).innerHTML = `
-      ${devNote}
+      ${devNote}${notReq}${lateBox}${dutyBox}
       <section class="card att-hero">
         <div class="att-clock"><b id="ma-time">${fmtTime(new Date())}</b><span>${esc(fmtDate(new Date()))}</span></div>
         <div class="att-plan">${P.site ? `${icon('building')}<span><b>${esc(P.site)}</b><small>${P.work_start ? `Today ${esc(P.work_start)}–${esc(P.work_end)}` : ''}${T.workday === false ? ' · not a working day for you' : ''}</small></span>` : `<span class="muted">No workplace set yet. Ask HR.</span>`}</div>
         <div class="att-now">${attTag(T)} ${attLate(T)}${T.first_in ? ` <span class="muted small">In ${attTime(T.first_in)}${T.last_out ? ` · out ${attTime(T.last_out)}` : ''}</span>` : ''}</div>
         <button type="button" class="btn att-btn ${isIn ? 'out' : 'in'}" id="ma-clock" ${P.site ? '' : 'disabled'}>${icon('clock')}${isIn ? 'Clock out' : 'Clock in'}</button>
+        ${isIn ? `<div class="att-sub">
+          ${onDuty ? '' : `<button type="button" class="btn" data-ev="${atLunch ? 'lunch_in' : 'lunch_out'}">${atLunch ? 'Back from lunch' : 'Lunch out'}</button>`}
+          ${atLunch ? '' : `<button type="button" class="btn ${onDuty ? 'primary' : ''}" data-ev="${onDuty ? 'duty_back' : 'duty_out'}">${onDuty ? 'I\'m back' : 'Going out on duty…'}</button>`}
+        </div>${dutyNow ? `<p class="small att-dutynow">Out on duty since ${attTime(dutyNow.out)} · ${esc(dutyNow.reason || '')}</p>` : ''}
+        <p class="muted small">Lunch is a log only; the fixed ${num(P.break_min ?? 60)}-minute break is taken off your hours. Going out on duty counts as working time.</p>` : ''}
         <p class="muted small" id="ma-msg">Your location is read only when you tap the button.${P.pin_set === false ? ' (HR has not placed your centre on the map yet; your clock-ins are recorded and marked for HR.)' : ` Clock in within ${esc(String(P.radius_m || ''))} m of ${esc(P.site || 'your centre')}.`}</p>
       </section>
-      ${(T.records || []).length ? `<section class="card"><div class="card-head"><h3>Today</h3></div>${T.records.map((r) => `<div class="att-rec"><b>${r.kind === 'in' ? 'In' : 'Out'}</b><span>${attTime(r.at)}</span><span class="muted small">${r.distance_m != null ? `${num(r.distance_m)} m from the centre` : ''}</span>${attFlags(r.flags)}</div>`).join('')}</section>` : ''}
+      ${(T.records || []).length ? `<section class="card"><div class="card-head"><h3>Today</h3></div>${T.records.map((r) => `<div class="att-rec"><b>${esc(attKind(r.kind))}</b><span>${attTime(r.at)}</span><span class="muted small">${r.reason ? esc(r.reason) : r.distance_m != null ? `${num(r.distance_m)} m from the centre` : ''}</span>${attFlags(r.flags)}</div>`).join('')}
+        ${T.worked_min != null ? `<p class="small">Worked ${attHM(T.worked_min)}${T.break_min ? ` (after the ${T.break_min}-minute break)` : ''}${T.lunch_min ? ` · lunch logged ${attHM(T.lunch_min)}` : ''}</p>` : ''}</section>` : ''}
+      ${(D.team || []).length ? `<section class="card"><div class="card-head"><h3>${icon('users')}My team today</h3><span class="muted small">People who report to you</span></div>
+        <div class="table-wrap"><table class="data"><thead><tr><th>Name</th><th>Status</th><th>In</th><th>Out</th><th>Late this month</th></tr></thead><tbody>
+        ${D.team.map((p) => `<tr><td><b>${esc(UP(p.name))}</b><small class="sub">${esc([p.employee_id, p.department].filter(Boolean).join(' · '))}</small></td><td>${attTag(p.day)} ${attLate(p.day)}${p.day.duty_open ? `<small class="sub">${esc((p.day.duty || []).slice(-1)[0]?.reason || '')}</small>` : ''}</td>
+          <td>${attTime(p.day.first_in)}</td><td>${attTime(p.day.last_out)}</td><td>${p.month_late?.count ? `${num(p.month_late.count)}× · ${attHM(p.month_late.minutes)}` : '—'}</td></tr>`).join('')}
+        </tbody></table></div></section>` : ''}
       ${D.to_approve.length ? `<section class="card"><div class="card-head"><h3>Corrections for you to approve</h3><span class="muted small">People who report to you</span></div>
         ${D.to_approve.map((c) => `<div class="me-item"><div><b>${esc(UP(c.name))}</b><small class="sub">${esc(c.employee_id || '')} · ${dShort(c.work_date)} · ${c.kind === 'in' ? 'clock in' : 'clock out'} at ${attTime(c.proposed_at)}</small><small class="sub">${esc(c.reason)}</small></div>
           <div class="btn-row"><button type="button" class="btn sm primary" data-cok="${esc(c.id)}">Approve</button><button type="button" class="btn sm" data-cno="${esc(c.id)}">Reject…</button></div></div>`).join('')}</section>` : ''}
       <section class="card"><div class="card-head"><h3>${esc(m0.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }))}</h3>
           <div class="btn-row"><a class="btn sm ghost" href="#/me/attendance?m=${ym(prev)}">‹ Earlier</a>${next <= new Date() ? `<a class="btn sm ghost" href="#/me/attendance?m=${ym(next)}">Later ›</a>` : ''}<button type="button" class="btn sm" id="ma-fix">Ask for a correction…</button></div></div>
-        ${sum.late.length || sum.absent.length || sum.noout.length ? `<div class="warn-box">${icon('clock')}<div>${[sum.late.length ? `<b>Late ${sum.late.length} time${sum.late.length === 1 ? '' : 's'}, ${lateMin} minutes in total</b>` : '', sum.absent.length ? `${sum.absent.length} day${sum.absent.length === 1 ? '' : 's'} with no clock-in` : '', sum.noout.length ? `${sum.noout.length} day${sum.noout.length === 1 ? '' : 's'} with no clock-out (ask for a correction)` : ''].filter(Boolean).join(' · ')}</div></div>` : ''}
-        <div class="table-wrap"><table class="data"><thead><tr><th>Day</th><th>Status</th><th>In</th><th>Out</th><th></th></tr></thead><tbody>
-          ${days.map((d) => `<tr><td class="nowrap">${esc(new Date(`${d.date}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' }))}</td><td>${attTag(d)} ${attLate(d)}</td><td>${attTime(d.first_in)}</td><td>${attTime(d.last_out)}</td><td>${d.flagged ? attFlags([...new Set((d.records || []).flatMap((r) => r.flags))]) : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No days yet</td></tr>'}
+        ${ML.count || sum.absent.length || sum.noout.length ? `<div class="warn-box">${icon('clock')}<div>${[ML.count ? `<b>Late ${ML.count} time${ML.count === 1 ? '' : 's'}, ${attHM(ML.minutes)} in total</b>` : '', sum.absent.length ? `${sum.absent.length} day${sum.absent.length === 1 ? '' : 's'} with no clock-in` : '', sum.noout.length ? `${sum.noout.length} day${sum.noout.length === 1 ? '' : 's'} with no clock-out (ask for a correction)` : ''].filter(Boolean).join(' · ')}</div></div>` : ''}
+        <div class="table-wrap"><table class="data"><thead><tr><th>Day</th><th>Status</th><th>In</th><th>Out</th><th>Worked</th><th></th></tr></thead><tbody>
+          ${days.map((d) => `<tr><td class="nowrap">${esc(new Date(`${d.date}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' }))}</td><td>${attTag(d)} ${attLate(d)}</td><td>${attTime(d.first_in)}</td><td>${attTime(d.last_out)}</td>
+            <td class="nowrap">${attWorked(d)}${(d.duty || []).length ? `<small class="sub">duty ${attHM(d.duty.reduce((a, x) => a + (x.minutes || 0), 0))}</small>` : ''}</td><td>${d.flagged ? attFlags([...new Set((d.records || []).flatMap((r) => r.flags))]) : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No days yet</td></tr>'}
         </tbody></table></div></section>
       ${D.corrections.length ? `<section class="card"><div class="card-head"><h3>My corrections</h3></div><div class="table-wrap"><table class="data"><tbody>
         ${D.corrections.map((c) => `<tr><td>${dShort(c.work_date)}<small class="sub">${c.kind === 'in' ? 'Clock in' : 'Clock out'} at ${attTime(c.proposed_at)}</small></td><td>${esc(c.reason)}${c.decision_note ? `<small class="sub">${esc(c.decided_by_name || '')}: ${esc(c.decision_note)}</small>` : ''}</td>
@@ -6253,6 +6277,28 @@
       }
     };
     btn?.addEventListener('click', () => doClock(null));
+    const doEvent = async (b, kind, reason) => {
+      b.disabled = true; msg.textContent = 'Getting your location…';
+      let loc = null; try { loc = await attLocate(); } catch (x) { /* the location is only noted for these; carry on without it */ }
+      try {
+        const r = await API.rpc('cms_att_event', { p_kind: kind, p_lat: loc?.lat ?? null, p_lng: loc?.lng ?? null, p_accuracy: loc?.acc ?? null, p_device: dev, p_reason: reason || null });
+        toast(`${attKind(kind)} at ${attTime(r.at)}`); loadAttPending(); render();
+      } catch (x) { b.disabled = false; msg.textContent = x.message; toast(x.message, 'err'); }
+    };
+    $$('[data-ev]', el).forEach((b) => b.addEventListener('click', async () => {
+      const kind = b.dataset.ev;
+      if (kind !== 'duty_out') return doEvent(b, kind, null);
+      const reasons = Array.isArray(D.duty_reasons) && D.duty_reasons.length ? D.duty_reasons : ['Other'];
+      let why = null;
+      const ok = await modal({ title: 'Going out on duty', ok: 'Go out',
+        body: `<p class="muted small">Your time out counts as working time. Tap <b>I'm back</b> when you return.</p>
+          <label class="fld"><span>Where to</span><select name="r">${reasons.map((x) => `<option>${esc(x)}</option>`).join('')}</select></label>
+          <label class="fld"><span>Details <small class="muted">(needed for "Other")</small></span><input name="d" maxlength="200" placeholder="e.g. buying art supplies at the shop"></label>`,
+        onOk: async (f) => { const r = f.r.value; const d = f.d.value.trim();
+          if (/^other$/i.test(r) && !d) throw new Error('Say where you are going.');
+          why = d ? `${r}: ${d}` : r; } });
+      if (ok && why) doEvent(b, 'duty_out', why);
+    }));
     $('#ma-fix', el).addEventListener('click', async () => {
       const ok = await modal({ title: 'Ask for a correction', ok: 'Send for approval',
         body: `<p class="muted small">For a forgotten clock-in or clock-out, or a wrong time. The person you report to (or HR) approves it; your original record is kept.</p>
@@ -6334,9 +6380,9 @@
     const ppl = B.people.map((p) => upKeys(p, 'name'));
     const cnt = (f) => ppl.filter(f).length;
     const st = (s) => (p) => p.day.status === s;
-    const K = [['In now', 'green', 'check-circle', cnt(st('in'))], ['Late', 'orange', 'clock', cnt((p) => p.day.late_min > 0)], ['Absent / not in yet', 'violet', 'users', cnt((p) => ['absent', 'not_yet'].includes(p.day.status))], ['On leave', 'blue', 'calendar', cnt(st('leave'))]];
+    const K = [['In now', 'green', 'check-circle', cnt((p) => ['in', 'lunch', 'duty'].includes(p.day.status))], ['Late', 'orange', 'clock', cnt((p) => p.day.late_min > 0)], ['Absent / not in yet', 'violet', 'users', cnt((p) => ['absent', 'not_yet'].includes(p.day.status))], ['On leave', 'blue', 'calendar', cnt(st('leave'))]];
     const f = { q: '', st: q.get('st') || 'all' };
-    const VIEWS = [['all', 'All'], ['in', 'In'], ['late', 'Late'], ['absent', 'Absent'], ['not_yet', 'Not in yet'], ['no_out', 'No clock-out'], ['leave', 'On leave'], ['flagged', 'Marked'], ['off', 'Off']];
+    const VIEWS = [['all', 'All'], ['in', 'In'], ['duty', 'Out on duty'], ['lunch', 'At lunch'], ['late', 'Late'], ['absent', 'Absent'], ['not_yet', 'Not in yet'], ['no_out', 'No clock-out'], ['leave', 'On leave'], ['flagged', 'Marked'], ['off', 'Off']];
     const inView = (p, v) => v === 'all' || (v === 'late' ? p.day.late_min > 0 : v === 'flagged' ? p.day.flagged : v === 'off' ? ['off', 'holiday'].includes(p.day.status) : p.day.status === v);
     const pinsMissing = B.sites.filter((s) => !s.pin_set);
     body.innerHTML = `
@@ -6350,16 +6396,18 @@
           <label class="search-in">${icon('search')}<input id="ab-q" type="search" placeholder="Name or Employee ID" aria-label="Search"></label>
           <div class="seg">${VIEWS.map(([k, l]) => `<button type="button" data-v="${k}" class="${f.st === k ? 'on' : ''}">${esc(l)} <span>${cnt((p) => inView(p, k))}</span></button>`).join('')}</div>
         </div>
-        <div class="table-wrap fill"><table class="data"><thead><tr><th>Name</th><th>Centre</th><th>Hours</th><th>Status</th><th>In</th><th>Out</th><th>Marks</th><th></th></tr></thead><tbody id="ab-rows"></tbody></table></div>
+        <div class="table-wrap fill"><table class="data"><thead><tr><th>Name</th><th>Centre</th><th>Hours</th><th>Status</th><th>In</th><th>Out</th><th>Worked</th><th>Late this month</th><th>Marks</th><th></th></tr></thead><tbody id="ab-rows"></tbody></table></div>
         <p class="muted small">${B.date === B.today ? `Live: ${esc(fmtTime(new Date(B.now)))}. ` : ''}Late counts from each person's start time${'' }. Leave comes from payroll leave records and approved CMS leave; Johor public holidays from the holiday list.${ppl.some((p) => !p.self_on) ? ' <b>People without My Attendance switched on cannot clock in yet</b> (People tab).' : ''}</p>
       </section>`;
     const draw = () => {
       const t = f.q.trim().toLowerCase();
       const rows = ppl.filter((p) => inView(p, f.st) && (!t || `${p.name} ${p.employee_id || ''}`.toLowerCase().includes(t)));
       $('#ab-rows', body).innerHTML = rows.map((p) => `<tr><td><a href="#/attendance?tab=records&p=${esc(p.person_id)}"><b>${esc(p.name)}</b></a><small class="sub">${esc([p.employee_id, p.department, p.position].filter(Boolean).join(' · '))}${p.self_on ? '' : ' · <span class="tag warn xs">not switched on</span>'}</small></td>
-        <td>${esc(p.site || '—')}</td><td class="nowrap">${esc(p.day.work_start || '')}–${esc(p.day.work_end || '')}</td><td>${attTag(p.day)} ${attLate(p.day)}</td>
-        <td>${attTime(p.day.first_in)}</td><td>${attTime(p.day.last_out)}</td><td>${p.day.flagged ? attFlags([...new Set((p.day.records || []).flatMap((r) => r.flags))]) : ''}</td>
-        <td>${canE ? `<button type="button" class="btn sm ghost" data-add="${esc(p.person_id)}" data-name="${esc(p.name)}">Add record…</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">Nobody here</td></tr>';
+        <td>${esc(p.site || '—')}</td><td class="nowrap">${esc(p.day.work_start || '')}–${esc(p.day.work_end || '')}</td><td>${attTag(p.day)} ${attLate(p.day)}${p.day.duty_open ? `<small class="sub">${esc((p.day.duty || []).slice(-1)[0]?.reason || '')} · since ${attTime((p.day.duty || []).slice(-1)[0]?.out)}${p.day.duty_overdue ? ' · <span class="tag bad xs">overdue</span>' : ''}</small>` : ''}</td>
+        <td>${attTime(p.day.first_in)}</td><td>${attTime(p.day.last_out)}</td><td class="nowrap">${attWorked(p.day)}</td>
+        <td class="nowrap">${p.month_late?.count ? `${num(p.month_late.count)}× · ${attHM(p.month_late.minutes)}` : '—'}</td>
+        <td>${p.day.flagged ? attFlags([...new Set((p.day.records || []).flatMap((r) => r.flags))]) : ''}</td>
+        <td>${canE ? `<button type="button" class="btn sm ghost" data-add="${esc(p.person_id)}" data-name="${esc(p.name)}">Add record…</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="10" class="muted">Nobody here</td></tr>';
       $$('[data-add]', body).forEach((b) => b.addEventListener('click', () => attHrRecord(b.dataset.add, b.dataset.name, B.date)));
     };
     draw();
@@ -6379,7 +6427,7 @@
         ${canE && q.get('p') ? `<button type="button" class="btn sm" id="ar-add">${icon('plus')}Add record…</button>` : ''}</div>
       <div class="table-wrap fill"><table class="data"><thead><tr><th>Time</th><th>Name</th><th>Record</th><th>Where</th><th>Marks</th><th>Phone</th><th></th></tr></thead><tbody>
         ${R.map((r) => `<tr class="${r.voided ? 'void' : ''}"><td class="nowrap">${dtShort(r.at)}${r.work_date !== new Date(r.at).toLocaleDateString('en-CA') ? `<small class="sub">for ${dShort(r.work_date)}</small>` : ''}</td><td><b>${esc(UP(r.name))}</b><small class="sub">${esc(r.employee_id || '')}</small></td>
-          <td>${r.kind === 'in' ? 'In' : 'Out'}${r.source !== 'phone' ? ` <span class="tag xs">${esc(r.source)}</span>` : ''}${r.voided ? `<small class="sub"><span class="tag bad xs">Void</span> ${esc(r.voided_reason || '')}</small>` : ''}</td>
+          <td>${esc(attKind(r.kind))}${r.source !== 'phone' ? ` <span class="tag xs">${esc(r.source)}</span>` : ''}${r.voided ? `<small class="sub"><span class="tag bad xs">Void</span> ${esc(r.voided_reason || '')}</small>` : ''}</td>
           <td>${esc(r.site || '')}${r.distance_m != null ? `<small class="sub">${num(r.distance_m)} m away · GPS ±${num(r.accuracy_m)} m${r.lat ? ` · <a href="https://www.google.com/maps?q=${r.lat},${r.lng}" target="_blank" rel="noopener">map</a>` : ''}</small>` : ''}</td>
           <td>${attFlags(r.flags)}${r.reason ? `<small class="sub">${esc(r.reason)}</small>` : ''}</td><td class="small">${esc(r.device || '')}${r.device_status && r.device_status !== 'active' ? ` <span class="tag warn xs">${esc(r.device_status)}</span>` : ''}</td>
           <td>${canE && !r.voided ? `<button type="button" class="btn sm ghost" data-void="${esc(r.id)}">Void…</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">No records in this period</td></tr>'}
@@ -6499,7 +6547,7 @@
       <section class="card"><div class="toolbar"><label class="search-in">${icon('search')}<input id="ap-q" type="search" placeholder="Name or Employee ID" aria-label="Search"></label>
         <div class="seg">${V.map(([k, l]) => `<button type="button" data-v="${k}" class="${f.v === k ? 'on' : ''}">${esc(l)} <span>${ppl.filter((p) => inV(p, k)).length}</span></button>`).join('')}</div></div>
       <div class="table-wrap fill"><table class="data"><thead><tr><th>Name</th><th>Centre</th><th>Hours</th><th>Days</th><th>Clocks in</th><th>Ready</th><th></th></tr></thead><tbody id="ap-rows"></tbody></table></div>
-      <p class="muted small">Hours come from (in order): the person's own hours set here, their employee record, or their centre. Directors do not clock in (Settings). Ready = My Attendance switched on, CMS login, notice agreed, phone registered.</p></section>`;
+      <p class="muted small">Hours come from (in order): the person's own hours set here, their employee record, or their centre. Directors do not clock in (Settings) but can test the buttons. Ready = My Attendance switched on, CMS login, notice agreed, phone registered.</p></section>`;
     const draw = () => {
       const t = f.q.trim().toLowerCase();
       $('#ap-rows', body).innerHTML = ppl.filter((p) => inV(p, f.v) && (!t || `${p.name} ${p.employee_id || ''}`.toLowerCase().includes(t))).map((p) => `<tr>
@@ -6517,7 +6565,7 @@
     $$('[data-v]', body).forEach((b) => b.addEventListener('click', () => { f.v = b.dataset.v; $$('[data-v]', body).forEach((x) => x.classList.toggle('on', x === b)); draw(); }));
     $('#ap-all', body)?.addEventListener('click', async () => {
       let res = null;
-      const ok = await confirmBox('Switch on for everyone who clocks in', 'My Attendance and My Leave are switched on for every active person who clocks in (directors and people marked "do not clock in" are left out). Each person can then clock in from their phone and apply for leave in the CMS.', 'Switch on', false,
+      const ok = await confirmBox('Switch on for everyone who clocks in', 'My Attendance and My Leave are switched on for every active person who clocks in. Admins and directors also get My Attendance (not leave) so they can test it; their clock-ins are marked as tests. Each person can then clock in from their phone and apply for leave in the CMS.', 'Switch on', false,
         async () => { res = await API.rpc('cms_att_enable_all', { p_leave: true }); });
       if (ok) { toast(`Switched on: attendance ${res.attendance}, leave ${res.leave}`); render(); }
     });
@@ -6529,12 +6577,13 @@
         <label class="fld fld-2"><span>Centre</span><select name="site"><option value="">From their department (${esc(p.department || '—')})</option>${sites.filter((s) => s.is_active).map((s) => `<option value="${esc(s.id)}" ${o.site_id === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
         <label class="fld"><span>Own start time</span><input name="start" type="time" value="${esc((o.work_start || '').slice(0, 5))}"></label><label class="fld"><span>Own end time</span><input name="end" type="time" value="${esc((o.work_end || '').slice(0, 5))}"></label>
         <div class="fld fld-2"><span>Own working days (leave all unticked to use the centre's)</span><div class="chk-row">${ATT_WD.map(([n, l]) => `<label class="chk"><input type="checkbox" name="wd" value="${n}" ${(o.work_days || []).includes(n) ? 'checked' : ''}> ${l}</label>`).join('')}</div></div>
-        <label class="fld fld-2"><span>Note</span><input name="note" maxlength="300" value="${esc(o.note || '')}" placeholder="e.g. part-time afternoons, shift roster"></label></div>
-        <p class="muted small">Now: ${esc(p.plan.work_start || '')}–${esc(p.plan.work_end || '')} (${esc(p.plan.hours_from)}). Leave the times empty to use the employee record or the centre.</p>`,
+        <label class="fld"><span>Own break (minutes)</span><input name="brk" type="number" min="0" max="240" value="${o.break_min != null ? esc(String(o.break_min)) : ''}" placeholder="centre: ${esc(String(p.plan.break_min ?? 60))}"></label>
+        <label class="fld"><span>Note</span><input name="note" maxlength="300" value="${esc(o.note || '')}" placeholder="e.g. part-time afternoons, shift roster"></label></div>
+        <p class="muted small">Now: ${esc(p.plan.work_start || '')}–${esc(p.plan.work_end || '')} (${esc(p.plan.hours_from)}), break ${esc(String(p.plan.break_min ?? 60))} min. Leave the times or the break empty to use the employee record or the centre.</p>`,
       onOk: async (f) => {
         if ((f.start.value && !f.end.value) || (!f.start.value && f.end.value)) throw new Error('Give both the start and the end time, or neither.');
         await API.rpc('cms_att_person_save', { p_person: p.person_id, p: { required: f.req.checked, site_id: f.site.value || null, work_start: f.start.value || null, work_end: f.end.value || null,
-          work_days: $$('input[name=wd]:checked', f).map((x) => Number(x.value)), note: f.note.value } });
+          work_days: $$('input[name=wd]:checked', f).map((x) => Number(x.value)), break_min: f.brk.value === '' ? null : Number(f.brk.value), note: f.note.value } });
       } });
     if (ok) { toast('Saved'); render(); }
   }
@@ -6545,13 +6594,39 @@
         <label class="fld"><span>A new phone</span><select name="dev"><option value="block" ${s.new_device === 'block' ? 'selected' : ''}>Cannot clock in until HR approves it</option><option value="allow" ${s.new_device === 'allow' ? 'selected' : ''}>Can clock in; marked for HR</option></select></label>
         <label class="fld"><span>Mark GPS accuracy worse than (m)</span><input name="acc" type="number" min="20" max="1000" value="${esc(String(s.accuracy_flag_m ?? 100))}"></label>
         <label class="fld"><span>Allow up to this much of the GPS accuracy when checking the area (m)</span><input name="tol" type="number" min="0" max="200" value="${esc(String(s.accuracy_tolerance_m ?? 50))}"></label>
-        <label class="fld fld-2"><span>&nbsp;</span><label class="chk"><input type="checkbox" name="dir" ${s.directors_exempt !== false ? 'checked' : ''}> Directors do not clock in</label></label>
+        <label class="fld fld-2"><span>&nbsp;</span><label class="chk"><input type="checkbox" name="dir" ${s.directors_exempt !== false ? 'checked' : ''}> Directors do not clock in (they can still use the buttons to test; their records are marked as tests)</label></label>
+        <h4 class="fld-2">Lateness and hours</h4>
+        <label class="fld fld-2"><span>&nbsp;</span><label class="chk"><input type="checkbox" name="lw" ${s.late_warning_daily !== false ? 'checked' : ''}> Warn staff every day they are late, with the month's total lateness</label></label>
+        <label class="fld"><span>Take the fixed break off when the day is at least (minutes)</span><input name="brka" type="number" min="0" max="900" value="${esc(String(s.break_after_min ?? 300))}"></label>
+        <label class="fld"><span>Mark an outing on duty as overdue after (minutes)</span><input name="dov" type="number" min="15" max="600" value="${esc(String(s.duty_overdue_min ?? 120))}"></label>
+        <h4 class="fld-2">Reminders <small class="muted">(sent once phone notifications are added)</small></h4>
+        <label class="fld"><span>Remind to clock in, minutes before the start</span><input name="rs" type="number" min="0" max="120" value="${esc(String(s.reminder_before_start_min ?? 5))}"></label>
+        <label class="fld"><span>Remind to clock out, minutes before the end</span><input name="re" type="number" min="0" max="120" value="${esc(String(s.reminder_before_end_min ?? 5))}"></label>
+        <h4 class="fld-2">Reasons for going out on duty</h4>
+        <div class="fld fld-2"><div class="att-reasons" id="at-reasons"></div>
+          <div class="btn-row"><input id="at-rnew" maxlength="60" placeholder="Add a reason"><button type="button" class="btn sm" id="at-radd">${icon('plus')}Add</button></div>
+          <small class="muted">Staff pick one of these; "Other" asks them for details.</small></div>
         <div class="fld-2 btn-row"><button type="submit" class="btn primary">Save settings</button></div></form></section>
       <section class="card"><div class="card-head"><h3>Notice staff agree to</h3><span class="muted small">Version ${esc(s.notice?.version || '')}</span></div><div class="att-notice">${String(s.notice?.text || '').split('\n').map((l) => `<p>${esc(l)}</p>`).join('')}</div></section>`;
+    const reasons = Array.isArray(s.duty_reasons) ? [...s.duty_reasons] : [];
+    const drawR = () => {
+      $('#at-reasons', body).innerHTML = reasons.map((r, i) => `<span class="att-reason"><input data-ri="${i}" value="${esc(r)}" maxlength="60" aria-label="Reason"><button type="button" class="btn sm ghost" data-rdel="${i}" aria-label="Remove">×</button></span>`).join('') || '<span class="muted small">No reasons yet</span>';
+      $$('[data-ri]', body).forEach((x) => x.addEventListener('input', () => { reasons[Number(x.dataset.ri)] = x.value; }));
+      $$('[data-rdel]', body).forEach((x) => x.addEventListener('click', () => { reasons.splice(Number(x.dataset.rdel), 1); drawR(); }));
+    };
+    drawR();
+    const addR = () => { const n = $('#at-rnew', body); const v = n.value.trim(); if (!v) return; if (!reasons.some((r) => r.toLowerCase() === v.toLowerCase())) reasons.push(v); n.value = ''; drawR(); n.focus(); };
+    $('#at-radd', body).addEventListener('click', addR);
+    $('#at-rnew', body).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addR(); } });
     $('#at-set', body).addEventListener('submit', async (e) => {
       e.preventDefault(); const f = e.target;
-      try { await API.rpc('cms_att_settings_save', { p: { grace_minutes: Number(f.grace.value || 0), new_device: f.dev.value, accuracy_flag_m: Number(f.acc.value), accuracy_tolerance_m: Number(f.tol.value), directors_exempt: f.dir.checked } }); toast('Settings saved'); }
-      catch (x) { toast(x.message, 'err'); }
+      const dr = [...new Set(reasons.map((r) => r.trim()).filter(Boolean))];
+      if (!dr.length) { toast('Give at least one reason for going out.', 'err'); return; }
+      try {
+        await API.rpc('cms_att_settings_save', { p: { grace_minutes: Number(f.grace.value || 0), new_device: f.dev.value, accuracy_flag_m: Number(f.acc.value), accuracy_tolerance_m: Number(f.tol.value), directors_exempt: f.dir.checked,
+          late_warning_daily: f.lw.checked, break_after_min: Number(f.brka.value || 0), duty_overdue_min: Number(f.dov.value || 120), reminder_before_start_min: Number(f.rs.value || 0), reminder_before_end_min: Number(f.re.value || 0), duty_reasons: dr } });
+        toast('Settings saved');
+      } catch (x) { toast(x.message, 'err'); }
     });
   }
   async function loadAttPending() {
@@ -6559,6 +6634,8 @@
   }
   function attTasks() {
     const x = state.attPending; const t = []; if (!x) return t;
+    if (x.my_duty_overdue) t.push({ ic: 'bell', tone: 'orange', title: 'You are still out on duty', sub: 'Tap I\'m back in My Attendance when you return', href: '#/me/attendance' });
+    if (x.my_late_today > 0) t.push({ ic: 'clock', tone: 'orange', title: `Late ${attHM(x.my_late_today)} today`, sub: `This month: ${num(x.my_month_late?.count || 0)} time${x.my_month_late?.count === 1 ? '' : 's'}, ${attHM(x.my_month_late?.minutes)} in total`, href: '#/me/attendance' });
     if (x.to_approve) t.push({ ic: 'clock', tone: 'violet', title: `${num(x.to_approve)} attendance correction${x.to_approve === 1 ? '' : 's'} to approve`, sub: 'My Attendance', href: '#/me/attendance' });
     if (x.hr_corrections && can('attendance', 'A')) t.push({ ic: 'clock', tone: 'orange', title: `${num(x.hr_corrections)} attendance correction${x.hr_corrections === 1 ? '' : 's'} waiting`, sub: 'Attendance', href: '#/attendance?tab=corrections' });
     if (x.hr_devices && can('attendance', 'E')) t.push({ ic: 'phone', tone: 'orange', title: `${num(x.hr_devices)} new phone${x.hr_devices === 1 ? '' : 's'} to approve`, sub: 'Attendance', href: '#/attendance?tab=phones' });
