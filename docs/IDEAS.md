@@ -372,6 +372,10 @@ handbook and printed manuals, name tags, anything else HR/Admin adds (item types
 - Modes Off / Test run / Live; per person Tester and Switched off. Going Live clears test records (CLC: clear). Leave is not part of the switch (CLC: no). Testers count as late against their real hours (CLC: yes). Started in Test run (CLC: test).
 - Reminders (A2c), QR/kiosk (A2b) and timesheet/payroll (A2d/A3) must use the same rule (`private.cms_att_active`).
 
+### Dashboard attendance card — built in v2026.12.24-22:45
+- CLC 2026-12-24: clock in/out on the dashboard with reminders, warnings and the lateness report; encouraging words with faces per occasion. Choices: emoji faces; almost late 1–5 min, late 6–30, very late over 30; streak praise at 5/10/20 working days and a perfect month; suggestions 1–4 (home-screen shortcut, big confirmation, monthly report card, team line); English and 中文.
+- All wording editable per occasion in Settings (English / 中文); thresholds and milestones settable.
+
 ### Still to do
 - **A2b** QR (rotating code on a centre screen, centre-only account, refused vs grace-with-reason per centre) + optional kiosk (name + PIN + photo kept 30 days).
 - **A2c** phone reminders (web push; iPhone needs the app on the home screen) and the daily lateness notification.

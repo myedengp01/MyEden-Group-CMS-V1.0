@@ -1653,3 +1653,51 @@ th.chk-col, td.chk-col { width: 34px; }
 .att-mode-box { display: flex; gap: 8px; align-items: flex-start; }
 .empty h3 { margin: 0 0 6px; color: var(--ink); }
 @media (max-width: 700px) { .att-modes { grid-template-columns: 1fr; } }
+/* PRI-012 · dashboard attendance card, faces, big confirmation */
+.att-dash { margin-bottom: 18px; border: 1px solid rgba(44,134,240,.25); }
+.att-dash.flash { animation: attflash 1.6s ease 2; }
+@keyframes attflash { 50% { box-shadow: 0 0 0 4px rgba(44,134,240,.35); } }
+.att-lang { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+.att-lang button { border: 0; background: transparent; padding: 4px 10px; font: inherit; font-size: 12.5px; color: var(--mute); cursor: pointer; }
+.att-lang button.on { background: var(--blue, #2c86f0); color: #fff; }
+.att-mood { display: flex; gap: 14px; align-items: center; padding: 12px 14px; border-radius: 14px; background: var(--soft); margin-bottom: 12px; }
+.att-mood p { margin: 0; font-size: 15.5px; font-weight: 600; line-height: 1.45; }
+.att-face { font-size: 44px; line-height: 1; flex: 0 0 auto; }
+.att-face.sm, td.att-face { font-size: 22px; }
+.mood-great, .mood-ontime, .mood-done { background: rgba(52,210,123,.12); }
+.mood-almost, .mood-soon, .mood-homesoon, .mood-pastend, .mood-dutylong { background: rgba(239,122,26,.12); }
+.mood-late, .mood-verylate, .mood-notin { background: rgba(220,53,69,.10); }
+.mood-great .att-face { animation: attbounce 1.2s ease 2; }
+@keyframes attbounce { 30% { transform: translateY(-6px) scale(1.08); } 60% { transform: translateY(0); } }
+.att-missed, .att-report { display: flex; gap: 10px; align-items: center; }
+.att-dash-test { margin: -4px 0 8px; }
+.att-dash-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 14px; align-items: center; margin-bottom: 12px; }
+.att-dash-now { display: flex; flex-direction: column; gap: 4px; }
+.att-dash-now b { font-size: 34px; letter-spacing: -.5px; } .att-dash-now small { color: var(--mute); }
+.att-dash-btns { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.att-dash-btns .att-btn { width: 100%; }
+.att-dash-btns .att-sub .btn { flex: 1; }
+.att-dash-btns p { margin: 0; min-height: 1em; }
+.att-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.att-stats > div { padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.att-stats small { color: var(--mute); font-size: 12px; } .att-stats b { font-size: 18px; } .att-stats span { font-size: 12px; color: var(--mute); }
+.att-week > div { display: flex; gap: 6px; margin-top: 4px; }
+.att-dot { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.att-dot i { width: 14px; height: 14px; border-radius: 50%; background: var(--line); display: block; }
+.att-dot.ok i { background: #34d27b; } .att-dot.late i { background: #ef7a1a; } .att-dot.abs i { background: #dc3545; }
+.att-dot.off i { background: transparent; border: 2px dashed var(--line); box-sizing: border-box; }
+.att-dot small { font-size: 10.5px; }
+.att-team { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.att-team b { display: inline-flex; gap: 6px; align-items: center; margin-right: 4px; } .att-team .ic { width: 16px; height: 16px; }
+.att-team small { flex-basis: 100%; }
+.att-dash-foot { margin-top: 10px; text-align: right; }
+.att-msgs summary { cursor: pointer; font-weight: 600; margin: 6px 0; }
+.att-msgs textarea { width: 100%; min-width: 180px; font: inherit; font-size: 13px; }
+.att-cel { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; background: rgba(10,20,40,.45); animation: attfade .2s ease; }
+.att-cel.bye { opacity: 0; transition: opacity .25s; }
+.att-cel-box { background: var(--card, #fff); color: var(--ink); border-radius: 22px; padding: 26px 28px; max-width: 360px; width: calc(100% - 40px); text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,.3); animation: attpop .35s cubic-bezier(.2,1.4,.4,1); }
+.att-cel-tick { display: inline-grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; background: #34d27b; color: #fff; font-size: 30px; font-weight: 800; }
+.att-cel-face { display: block; font-size: 56px; margin: 8px 0 4px; }
+.att-cel-box b { display: block; font-size: 19px; } .att-cel-box p { margin: 8px 0 0; color: var(--mute); }
+@keyframes attfade { from { opacity: 0; } } @keyframes attpop { from { transform: scale(.7); opacity: 0; } }
+@media (max-width: 760px) { .att-dash-main { grid-template-columns: 1fr; } .att-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .att-face { font-size: 38px; } }

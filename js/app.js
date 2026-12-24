@@ -409,8 +409,10 @@
         <p>One platform for every person, from application to offboarding.</p>
         <div class="hero-chips">${(a.roles || []).map((r, i) => `<span class="hchip c${i % 6}">${esc(r.name)}${r.companies ? ' · ' + esc(r.companies.join(', ')) : ''}</span>`).join('')}</div>
       </section>
+      <div id="dash-att"></div>
       <section class="kpis" id="kpis">${['blue', 'green', 'orange', 'violet'].map((t) => `<div class="kpi ${t} skel"><span class="kpi-ic"></span><div><span class="kpi-label">&nbsp;</span><b class="kpi-val">…</b><span class="kpi-note">&nbsp;</span></div></div>`).join('')}</section>
       <div id="dash-rest">${loading()}</div>`;
+    drawAttCard($('#dash-att', el), { focus: new URLSearchParams(location.hash.split('?')[1] || '').get('att') === '1' });
     let d;
     try { d = await API.rpc('cms_dashboard'); state.dash = d; drawBell(); }
     catch (e) { $('#dash-rest', el).innerHTML = errorCard(e.message); wireRetry(el); $('#kpis', el).innerHTML = ''; return; }
@@ -6186,6 +6188,230 @@
     });
   }
 
+  // ================================================================ Dashboard attendance card (PRI-012, v2026.12.24)
+  // CLC 2026-12-24: clock in/out on the dashboard, with reminders, warnings, the lateness report and a face + message for each occasion (English / 中文)
+  const ATT_MSG = {
+    before:   { f: '🙂', en: '{greet}, Dear {name}! Your day starts at {start}.', zh: '{greet}，亲爱的{name}！今天{start}开始上班。' },
+    soon:     { f: '⏰', en: '{left} to go, Dear {name}. Tap Clock in when you arrive.', zh: '还有{left}，亲爱的{name}，到了请打卡上班。' },
+    notin:    { f: '😟', en: "It's {time} and you haven't clocked in yet, Dear {name}.", zh: '现在{time}了，亲爱的{name}，你还没打卡哦。' },
+    ontime:   { f: '😊', en: "Dear {name}, you're on time today. Great start!", zh: '亲爱的{name}，今天准时到，好的开始！' },
+    great:    { f: '🌟', en: 'Dear {name}, you are doing great for not being late, keep on the good work! 😄 {days} working days on time in a row.', zh: '亲爱的{name}，你一直没有迟到，做得很好，继续保持！😄 已连续准时{days}个工作日。' },
+    almost:   { f: '😬', en: 'So close, Dear {name}! Just {min} late today.', zh: '差一点点，亲爱的{name}！今天迟到了{min}。' },
+    late:     { f: '😢', en: "Dear {name}, you were {min} late today. Let's try again tomorrow.", zh: '亲爱的{name}，今天迟到了{min}，明天再加油。' },
+    verylate: { f: '😲', en: 'Oh no, Dear {name}, {min} late today!', zh: '哎呀，亲爱的{name}，今天迟到了{min}！' },
+    working:  { f: '🙂', en: 'Have a good day, Dear {name}!', zh: '亲爱的{name}，祝你今天工作顺利！' },
+    lunch:    { f: '🍱', en: 'Enjoy your lunch, Dear {name}. Tap Back from lunch when you return.', zh: '亲爱的{name}，午餐愉快！回来请点“午餐回来”。' },
+    duty:     { f: '🚗', en: "Out on duty since {since} ({reason}). Tap I'm back when you return.", zh: '自{since}外出办公（{reason}），回来请点“我回来了”。' },
+    dutylong: { f: '⏳', en: "You've been out for {dur}, Dear {name}. Tap I'm back when you return.", zh: '亲爱的{name}，你已外出{dur}，回来请点“我回来了”。' },
+    homesoon: { f: '🏠', en: '{left} to home time, Dear {name}. Remember to clock out.', zh: '还有{left}下班，亲爱的{name}，记得打卡下班。' },
+    pastend:  { f: '🏠', en: "It's past {end}, Dear {name}. Remember to clock out when you leave.", zh: '已过{end}，亲爱的{name}，离开时记得打卡下班。' },
+    done:     { f: '👋', en: 'Well done today, Dear {name}! You worked {worked}.', zh: '亲爱的{name}，今天辛苦了！共工作{worked}。' },
+    dayoff:   { f: '🌴', en: 'Enjoy your day off, Dear {name}!', zh: '亲爱的{name}，好好享受休息日！' },
+    holiday:  { f: '🎉', en: 'Happy holiday, Dear {name}! ({holiday})', zh: '节日快乐，亲爱的{name}！（{holiday}）' },
+    notreq:   { f: '🙂', en: "Hello, Dear {name}. You don't need to clock in; try the buttons any time.", zh: '你好，亲爱的{name}。你不需要打卡，可以随时试用按钮。' },
+    missed:   { f: '🤔', en: "You didn't clock out on {date}.", zh: '你{date}没有打卡下班。' },
+    perfect:  { f: '🏆', en: '{month}: on time every working day. Perfect month, Dear {name}!', zh: '{month}：每个工作日都准时，完美的一个月，亲爱的{name}！' },
+    report:   { f: '📋', en: '{month}: on time {on} of {wd} working days, late {late} times ({mins}).', zh: '{month}：准时{on}/{wd}个工作日，迟到{late}次（共{mins}）。' },
+  };
+  const ATT_MSG_NAME = { before: 'Before the start', soon: 'Minutes before the start', notin: 'Past the start, not clocked in', ontime: 'On time', great: 'On-time streak (milestones)',
+    almost: 'Almost on time', late: 'Late', verylate: 'Very late', working: 'Clocked in (lateness warning off)', lunch: 'At lunch', duty: 'Out on duty', dutylong: 'Out on duty too long',
+    homesoon: 'Minutes before the end', pastend: 'Past the end, still in', done: 'Clocked out', dayoff: 'Leave or off day', holiday: 'Public holiday', notreq: 'Does not need to clock in',
+    missed: 'Forgot to clock out', perfect: 'Perfect month', report: 'Last month summary' };
+  const ATT_UI = {
+    en: { in: 'Clock in', out: 'Clock out', lunch_out: 'Lunch out', lunch_in: 'Back from lunch', duty_out: 'Going out on duty…', duty_back: "I'm back", title: 'My attendance today',
+      late_m: 'Late this month', on_time: 'On time', streak: 'On-time streak', vs: 'vs last month', week: 'Last 7 days', open: 'Open My Attendance', fix: 'Ask for a correction',
+      times: (n) => `${n} time${n === 1 ? '' : 's'}`, days: (n) => `${n} day${n === 1 ? '' : 's'}`, better: 'better', worse: 'more', same: 'same', team: 'My team today',
+      t_in: 'in', t_late: 'late', t_duty: 'out on duty', t_notin: 'not in yet', notice: 'Before your first clock-in, please read and agree to the attendance notice.', agree: 'Read the notice',
+      test: 'Test run: your records are cleared when attendance goes live.', clocked_in: 'Clocked in', clocked_out: 'Clocked out', where: 'Where to', details: 'Details (needed for "Other")', go: 'Go out',
+      morning: 'Good morning', afternoon: 'Good afternoon', evening: 'Good evening' },
+    zh: { in: '打卡上班', out: '打卡下班', lunch_out: '午餐外出', lunch_in: '午餐回来', duty_out: '外出办公…', duty_back: '我回来了', title: '今天的考勤',
+      late_m: '本月迟到', on_time: '准时', streak: '连续准时', vs: '与上月相比', week: '最近7天', open: '查看我的考勤', fix: '申请更正',
+      times: (n) => `${n}次`, days: (n) => `${n}天`, better: '进步', worse: '增加', same: '持平', team: '我的团队今天',
+      t_in: '已到', t_late: '迟到', t_duty: '外出办公', t_notin: '未到', notice: '第一次打卡前，请先阅读并同意考勤须知。', agree: '阅读须知',
+      test: '测试阶段：正式启用时会清除你的测试记录。', clocked_in: '已打卡上班', clocked_out: '已打卡下班', where: '去哪里', details: '详情（选“Other”时必填）', go: '外出',
+      morning: '早安', afternoon: '午安', evening: '晚上好' },
+  };
+  const attLang = () => (store.get('attLang') === 'zh' ? 'zh' : 'en');
+  const attDur = (m, lang) => { m = Math.max(0, Math.round(Number(m) || 0)); const h = Math.floor(m / 60); const r = m % 60;
+    return lang === 'zh' ? `${h ? `${h}小时` : ''}${r || !h ? `${r}分钟` : ''}` : attHM(m); };
+  const attTitle = (s) => String(s || '').toLowerCase().replace(/(^|[\s'-])\S/g, (c) => c.toUpperCase());
+  function attMsg(key, vars, D, lang) {
+    const own = (D?.settings?.messages || {})[key] || {};
+    const base = ATT_MSG[key] || ATT_MSG.working;
+    const txt = (own[lang] || '').trim() || base[lang] || base.en;
+    return { face: vars.face || base.f, text: txt.replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null ? String(vars[k]) : '')) };
+  }
+  const attTs = (date, hhmm) => (date && hhmm ? new Date(`${date}T${hhmm}:00+08:00`) : null);
+  function attMood(D, now, lang) {
+    const T = D.today_day || {}; const P = D.plan || {}; const S = D.settings || {}; const U = ATT_UI[lang];
+    const h = now.getHours();
+    const v = { name: attTitle(D.name), greet: h < 12 ? U.morning : h < 18 ? U.afternoon : U.evening, start: P.work_start || T.work_start || '', end: P.work_end || T.work_end || '',
+      time: fmtTime(now), days: D.streak, holiday: T.holiday || '' };
+    const start = attTs(D.today, v.start); const end = attTs(D.today, v.end);
+    const isIn = ['in', 'lunch', 'duty'].includes(T.status);
+    if (P.required === false && !T.first_in) return ['notreq', v];
+    if (!T.first_in) {
+      if (T.status === 'holiday') return ['holiday', v];
+      if (T.status === 'leave' || T.status === 'off' || T.workday === false) return ['dayoff', v];
+      if (start && now < start) { const mins = Math.ceil((start - now) / 60000); const rem = Number(S.reminder_before_start_min ?? 5);
+        return mins <= rem ? ['soon', { ...v, left: attDur(mins, lang) }] : ['before', v]; }
+      return ['notin', v];
+    }
+    if (isIn) {
+      const last = (T.duty || []).slice(-1)[0];
+      if (T.duty_overdue) return ['dutylong', { ...v, dur: attDur(last?.minutes, lang) }];
+      if (T.status === 'duty') return ['duty', { ...v, since: attTime(last?.out), reason: last?.reason || '' }];
+      if (T.status === 'lunch') return ['lunch', v];
+      if (end) { const left = Math.ceil((end - now) / 60000); const rem = Number(S.reminder_before_end_min ?? 5);
+        if (left <= 0) return ['pastend', v];
+        if (left <= rem) return ['homesoon', { ...v, left: attDur(left, lang) }]; }
+    }
+    if (T.status === 'out' || (!isIn && T.last_out)) return ['done', { ...v, worked: attDur(T.worked_min, lang) }];
+    const L = Number(T.late_min || 0);
+    if (P.required === false) return ['working', v];
+    if (L > 0 && S.late_warning_daily === false) return ['working', v];
+    const almost = Number(S.late_almost_max ?? 5); const very = Number(S.late_very_min ?? 30);
+    if (L === 0) {
+      const ms = (Array.isArray(S.streak_milestones) ? S.streak_milestones : [5, 10, 20]).map(Number).filter((x) => x > 0).sort((a, b) => a - b);
+      if (ms.length && D.streak >= ms[0]) return ['great', { ...v, face: D.streak >= (ms[2] ?? Infinity) ? '🏆' : D.streak >= (ms[1] ?? Infinity) ? '🥳' : '🌟' }];
+      return ['ontime', v];
+    }
+    const min = attDur(L, lang);
+    return L <= almost ? ['almost', { ...v, min }] : L <= very ? ['late', { ...v, min }] : ['verylate', { ...v, min }];
+  }
+  // shared clock in/out and lunch/duty actions (dashboard card; same checks as My Attendance)
+  async function attClockAction(kind, onMsg, reason) {
+    onMsg('Getting your location…');
+    const loc = await attLocate();
+    onMsg(`Location found (accuracy ${loc.acc} m). Saving…`);
+    try {
+      return await API.rpc('cms_att_clock', { p_kind: kind, p_lat: loc.lat, p_lng: loc.lng, p_accuracy: loc.acc, p_device: attDevice(), p_device_label: attDeviceLabel(), p_reason: reason || null });
+    } catch (x) {
+      if (!/Say why/.test(x.message)) throw x;
+      let why = null;
+      const ok = await modal({ title: 'You are outside your centre', ok: kind === 'in' ? 'Clock in' : 'Clock out',
+        body: `<p>${esc(x.message)}</p><label class="fld"><span>Reason</span><input name="reason" required maxlength="300" placeholder="e.g. outing with the children, training at HQ"></label>`,
+        onOk: async (f) => { if (!f.reason.value.trim()) throw new Error('Say why.'); why = f.reason.value.trim(); } });
+      if (!ok || !why) { onMsg('Not saved.'); return null; }
+      return attClockAction(kind, onMsg, why);
+    }
+  }
+  async function attEventAction(kind, reasons, lang) {
+    const U = ATT_UI[lang || 'en']; let why = null;
+    if (kind === 'duty_out') {
+      const list = Array.isArray(reasons) && reasons.length ? reasons : ['Other'];
+      const ok = await modal({ title: U.duty_out.replace('…', ''), ok: U.go,
+        body: `<label class="fld"><span>${esc(U.where)}</span><select name="r">${list.map((x) => `<option>${esc(x)}</option>`).join('')}</select></label>
+          <label class="fld"><span>${esc(U.details)}</span><input name="d" maxlength="200"></label>`,
+        onOk: async (f) => { const r = f.r.value; const d = f.d.value.trim(); if (/^other$/i.test(r) && !d) throw new Error('Say where you are going.'); why = d ? `${r}: ${d}` : r; } });
+      if (!ok || !why) return null;
+    }
+    let loc = null; try { loc = await attLocate(); } catch (x) { /* only noted for these */ }
+    return API.rpc('cms_att_event', { p_kind: kind, p_lat: loc?.lat ?? null, p_lng: loc?.lng ?? null, p_accuracy: loc?.acc ?? null, p_device: attDevice(), p_reason: why });
+  }
+  // big confirmation after clocking in or out (suggestion 2)
+  function attCelebrate(face, title, text) {
+    try { navigator.vibrate?.(70); } catch (x) { /* not supported */ }
+    const w = document.createElement('div'); w.className = 'att-cel'; w.setAttribute('role', 'status');
+    w.innerHTML = `<div class="att-cel-box"><span class="att-cel-tick">✓</span><span class="att-cel-face">${face}</span><b>${esc(title)}</b><p>${esc(text)}</p></div>`;
+    document.body.appendChild(w);
+    const close = () => { w.classList.add('bye'); setTimeout(() => w.remove(), 250); };
+    w.addEventListener('click', close); setTimeout(close, 3800);
+  }
+  async function drawAttCard(box, opts = {}) {
+    if (!box) return;
+    let D; try { D = await API.rpc('cms_att_dash', { p_device: attDevice() }); } catch (e) { box.innerHTML = ''; return; }
+    if (!D.active) { box.innerHTML = ''; return; }
+    let busy = false;
+    const paint = () => {
+      if (!box.isConnected) return false;
+      if (busy) return true;
+      const lang = attLang(); const U = ATT_UI[lang]; const T = D.today_day || {}; const P = D.plan || {};
+      const head = `<div class="card-head"><h3>${icon('clock')}${esc(U.title)}</h3><span class="att-lang" role="group" aria-label="Language"><button type="button" data-lang="en" class="${lang === 'en' ? 'on' : ''}">EN</button><button type="button" data-lang="zh" class="${lang === 'zh' ? 'on' : ''}">中文</button></span></div>`;
+      if (D.consent_needed) {
+        box.innerHTML = `<section class="card att-dash">${head}<div class="att-mood"><span class="att-face">📝</span><p>${esc(U.notice)}</p></div><div class="btn-row"><a class="btn primary" href="#/me/attendance">${esc(U.agree)}</a></div></section>`;
+        return true;
+      }
+      const now = new Date(); const [key, vars] = attMood(D, now, lang); const m = attMsg(key, vars, D, lang);
+      const isIn = ['in', 'lunch', 'duty'].includes(T.status); const atLunch = T.status === 'lunch'; const onDuty = !!T.duty_open;
+      const M = D.month || {}; const PM = D.prev_month || {};
+      const monthName = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-GB', { month: 'long', year: 'numeric' });
+      const missed = D.missed_out ? attMsg('missed', { date: new Date(`${D.missed_out}T00:00:00`).toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) }, D, lang) : null;
+      const showReport = new Date(`${D.today}T00:00:00`).getDate() <= 7 && Number(PM.workdays) > 0 && Number(PM.on_time) > 0;
+      const perfect = showReport && Number(PM.late) === 0 && Number(PM.absent) === 0;
+      const rep = showReport ? attMsg(perfect ? 'perfect' : 'report', { name: attTitle(D.name), month: monthName(PM.month), on: PM.on_time, wd: PM.workdays, late: PM.late, mins: attDur(PM.late_min, lang) }, D, lang) : null;
+      const diff = Number(M.late || 0) - Number(PM.late || 0);
+      const vsTxt = Number(PM.workdays) > 0 ? `${U.vs}: ${diff < 0 ? `${U.better} (${PM.late} → ${M.late})` : diff > 0 ? `${U.worse} (${PM.late} → ${M.late})` : `${U.same} (${M.late})`}` : '';
+      const dot = (d) => { const late = d.late_min > 0; const cls = late ? 'late' : d.first_in ? 'ok' : d.status === 'absent' ? 'abs' : ['off', 'holiday', 'leave'].includes(d.status) ? 'off' : 'wait';
+        return `<span class="att-dot ${cls}" title="${esc(d.date)}${late ? ` · ${d.late_min} min` : ''}"><i></i><small>${esc(new Date(`${d.date}T00:00:00`).toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-GB', { weekday: 'narrow' }))}</small></span>`; };
+      const team = D.team || [];
+      const tc = { in: team.filter((p) => ['in', 'lunch', 'out'].includes(p.day.status) || (p.day.first_in && p.day.status !== 'duty')).length,
+        late: team.filter((p) => p.day.late_min > 0), duty: team.filter((p) => p.day.status === 'duty'), notin: team.filter((p) => ['absent', 'not_yet'].includes(p.day.status) && p.day.workday !== false) };
+      box.innerHTML = `<section class="card att-dash" id="att-dash-card">${head}
+        ${D.mode === 'test' ? `<p class="small muted att-dash-test">${esc(U.test)}</p>` : ''}
+        <div class="att-mood mood-${esc(key)}"><span class="att-face" aria-hidden="true">${m.face}</span><p>${esc(m.text)}</p></div>
+        ${missed ? `<div class="warn-box att-missed"><span class="att-face sm">${missed.face}</span><div>${esc(missed.text)} <a href="#/me/attendance">${esc(U.fix)} ›</a></div></div>` : ''}
+        ${rep ? `<div class="info-box att-report"><span class="att-face sm">${rep.face}</span><div>${esc(rep.text)}</div></div>` : ''}
+        <div class="att-dash-main">
+          <div class="att-dash-now"><b id="ad-time">${fmtTime(now)}</b><small>${P.site ? `${esc(P.site)}${P.work_start ? ` · ${esc(P.work_start)}–${esc(P.work_end)}` : ''}` : ''}</small>
+            <span>${attTag(T)} ${T.first_in ? `<span class="muted small">${esc(attTime(T.first_in))}${T.last_out ? ` – ${esc(attTime(T.last_out))}` : ''}</span>` : ''}</span></div>
+          <div class="att-dash-btns">
+            ${T.status === 'out' && P.required !== false ? '' : `<button type="button" class="btn att-btn ${isIn ? 'out' : 'in'}" id="ad-clock" ${P.site ? '' : 'disabled'}>${icon('clock')}${esc(isIn ? U.out : U.in)}</button>`}
+            ${isIn ? `<div class="att-sub">${onDuty ? '' : `<button type="button" class="btn" data-adev="${atLunch ? 'lunch_in' : 'lunch_out'}">${esc(atLunch ? U.lunch_in : U.lunch_out)}</button>`}
+              ${atLunch ? '' : `<button type="button" class="btn ${onDuty ? 'primary' : ''}" data-adev="${onDuty ? 'duty_back' : 'duty_out'}">${esc(onDuty ? U.duty_back : U.duty_out)}</button>`}</div>` : ''}
+            <p class="muted small" id="ad-msg"></p>
+          </div>
+        </div>
+        ${P.required !== false ? `<div class="att-stats">
+          <div><small>${esc(U.late_m)}</small><b>${esc(U.times(Number(M.late || 0)))}</b><span>${esc(attDur(M.late_min, lang))}</span></div>
+          <div><small>${esc(U.on_time)}</small><b>${num(M.on_time || 0)}/${num(M.workdays || 0)}</b><span>${esc(monthName(M.month || D.today))}</span></div>
+          <div><small>${esc(U.streak)}</small><b>${esc(U.days(Number(D.streak || 0)))}${D.streak >= 5 ? ' 🔥' : ''}</b><span>${esc(vsTxt)}</span></div>
+          <div class="att-week"><small>${esc(U.week)}</small><div>${(D.week || []).map(dot).join('')}</div></div>
+        </div>` : ''}
+        ${team.length ? `<div class="att-team"><b>${icon('users')}${esc(U.team)}</b>
+          <span class="tag ok xs">${tc.in} ${esc(U.t_in)}</span>${tc.late.length ? `<span class="tag warn xs">${tc.late.length} ${esc(U.t_late)}</span>` : ''}${tc.duty.length ? `<span class="tag info xs">${tc.duty.length} ${esc(U.t_duty)}</span>` : ''}${tc.notin.length ? `<span class="tag bad xs">${tc.notin.length} ${esc(U.t_notin)}</span>` : ''}
+          ${[...tc.late, ...tc.notin].length ? `<small class="muted">${esc([...new Set([...tc.late, ...tc.notin].map((p) => attTitle(p.name)))].slice(0, 8).join(', '))}</small>` : ''}</div>` : ''}
+        <div class="att-dash-foot"><a href="#/me/attendance" class="link">${esc(U.open)} ${icon('arrow')}</a></div>
+      </section>`;
+      $$('[data-lang]', box).forEach((b) => b.addEventListener('click', () => { store.set('attLang', b.dataset.lang); paint(); }));
+      const msg = $('#ad-msg', box); const say = (t) => { if (msg) msg.textContent = t; };
+      $('#ad-clock', box)?.addEventListener('click', async (e) => {
+        const b = e.currentTarget; const kind = isIn ? 'out' : 'in'; busy = true; b.disabled = true; b.classList.add('busy');
+        try {
+          const r = await attClockAction(kind, say);
+          if (!r) { busy = false; b.disabled = false; b.classList.remove('busy'); return; }
+          if (r.blocked) { say(r.message); toast(r.message, 'err'); busy = false; b.disabled = false; b.classList.remove('busy'); return; }
+          busy = false;
+          D = await API.rpc('cms_att_dash', { p_device: attDevice() });
+          const L = ATT_UI[attLang()]; const [k2, v2] = attMood(D, new Date(), attLang()); const m2 = attMsg(k2, v2, D, attLang());
+          attCelebrate(m2.face, `${kind === 'in' ? L.clocked_in : L.clocked_out} · ${attTime(r.at)}`, m2.text);
+          loadAttPending(); paint();
+        } catch (x) { busy = false; b.disabled = false; b.classList.remove('busy'); say(x.message); toast(x.message, 'err'); }
+      });
+      $$('[data-adev]', box).forEach((b) => b.addEventListener('click', async () => {
+        busy = true; b.disabled = true;
+        try {
+          const r = await attEventAction(b.dataset.adev, D.settings?.duty_reasons, attLang());
+          busy = false;
+          if (!r) { b.disabled = false; return; }
+          toast(`${attKind(b.dataset.adev)} · ${attTime(r.at)}`);
+          D = await API.rpc('cms_att_dash', { p_device: attDevice() }); loadAttPending(); paint();
+        } catch (x) { busy = false; b.disabled = false; say(x.message); toast(x.message, 'err'); }
+      }));
+      return true;
+    };
+    paint();
+    if (opts.focus) { const c = $('#att-dash-card', box); c?.scrollIntoView({ behavior: 'smooth', block: 'start' }); c?.classList.add('flash'); }
+    // repaint every 30 s so the countdowns and faces follow the clock; reload from the server every 5 minutes
+    let n = 0;
+    const timer = setInterval(async () => {
+      if (!box.isConnected) return clearInterval(timer);
+      n += 1;
+      if (n % 10 === 0 && !busy) { try { D = await API.rpc('cms_att_dash', { p_device: attDevice() }); } catch (x) { /* keep the last copy */ } }
+      if (!paint()) clearInterval(timer);
+    }, 30000);
+  }
+
   async function meAttendancePage(item, el) {
     const q = new URLSearchParams(location.hash.split('?')[1] || '');
     const month = q.get('m') || null; const dev = attDevice();
@@ -6269,7 +6495,10 @@
         msg.textContent = `Location found (accuracy ${loc.acc} m). Saving…`;
         const r = await API.rpc('cms_att_clock', { p_kind: isIn ? 'out' : 'in', p_lat: loc.lat, p_lng: loc.lng, p_accuracy: loc.acc, p_device: dev, p_device_label: attDeviceLabel(), p_reason: reason || null });
         if (r.blocked) { msg.textContent = r.message; toast('Waiting for HR to approve this phone', 'err'); loadAttPending(); render(); return; }
-        toast(`${isIn ? 'Clocked out' : 'Clocked in'} at ${attTime(r.at)}${(r.flags || []).length ? ' (marked for HR)' : ''}`); loadAttPending(); render();
+        const lm = Number(r.day?.late_min || 0);
+        attCelebrate(isIn ? '👋' : lm === 0 ? '😊' : lm <= 5 ? '😬' : lm <= 30 ? '😢' : '😲', `${isIn ? 'Clocked out' : 'Clocked in'} at ${attTime(r.at)}`,
+          (r.flags || []).length ? 'Marked for HR to check.' : isIn ? 'Well done today!' : lm ? `${attHM(lm)} late today.` : 'On time. Great start!');
+        loadAttPending(); render();
       } catch (x) {
         btn.disabled = false; btn.classList.remove('busy');
         if (/Say why/.test(x.message)) {
@@ -6647,6 +6876,17 @@
         <div class="fld fld-2"><div class="att-reasons" id="at-reasons"></div>
           <div class="btn-row"><input id="at-rnew" maxlength="60" placeholder="Add a reason"><button type="button" class="btn sm" id="at-radd">${icon('plus')}Add</button></div>
           <small class="muted">Staff pick one of these; "Other" asks them for details.</small></div>
+        <h4 class="fld-2">Dashboard faces and messages</h4>
+        <label class="fld"><span>"Almost on time" = late up to (minutes) 😬</span><input name="lam" type="number" min="1" max="60" value="${esc(String(s.late_almost_max ?? 5))}"></label>
+        <label class="fld"><span>"Very late" = late more than (minutes) 😲</span><input name="lvm" type="number" min="2" max="240" value="${esc(String(s.late_very_min ?? 30))}"></label>
+        <label class="fld fld-2"><span>Praise the on-time streak at (working days, comma-separated) 🌟 🥳 🏆</span><input name="stk" value="${esc((Array.isArray(s.streak_milestones) ? s.streak_milestones : [5, 10, 20]).join(', '))}"></label>
+        <details class="fld-2 att-msgs"><summary>Change the wording of the messages (English / 中文) · ${Object.keys(s.messages || {}).length} changed</summary>
+          <p class="muted small">Leave a box empty to use the standard wording shown in grey. You can use {name}, {min}, {left}, {start}, {end}, {days}, {worked} and the others shown in the standard text.</p>
+          <div class="table-wrap"><table class="data"><thead><tr><th></th><th>Occasion</th><th>English</th><th>中文</th></tr></thead><tbody>
+          ${Object.keys(ATT_MSG).map((k) => `<tr><td class="att-face sm">${ATT_MSG[k].f}</td><td class="small">${esc(ATT_MSG_NAME[k] || k)}</td>
+            <td><textarea rows="2" data-msg="${k}" data-l="en" placeholder="${esc(ATT_MSG[k].en)}">${esc(s.messages?.[k]?.en || '')}</textarea></td>
+            <td><textarea rows="2" data-msg="${k}" data-l="zh" placeholder="${esc(ATT_MSG[k].zh)}">${esc(s.messages?.[k]?.zh || '')}</textarea></td></tr>`).join('')}
+          </tbody></table></div></details>
         <div class="fld-2 btn-row"><button type="submit" class="btn primary">Save settings</button></div></form></section>
       <section class="card"><div class="card-head"><h3>Notice staff agree to</h3><span class="muted small">Version ${esc(s.notice?.version || '')}</span></div><div class="att-notice">${String(s.notice?.text || '').split('\n').map((l) => `<p>${esc(l)}</p>`).join('')}</div></section>`;
     $$('[data-mode]', body).forEach((b) => b.addEventListener('click', async () => {
@@ -6674,6 +6914,9 @@
       if (!dr.length) { toast('Give at least one reason for going out.', 'err'); return; }
       try {
         await API.rpc('cms_att_settings_save', { p: { grace_minutes: Number(f.grace.value || 0), new_device: f.dev.value, accuracy_flag_m: Number(f.acc.value), accuracy_tolerance_m: Number(f.tol.value), directors_exempt: f.dir.checked,
+          late_almost_max: Number(f.lam.value || 5), late_very_min: Number(f.lvm.value || 30),
+          streak_milestones: [...new Set(f.stk.value.split(/[^0-9]+/).map(Number).filter((x) => x > 0))].sort((a, b) => a - b),
+          messages: $$('[data-msg]', f).reduce((o, t) => { const v = t.value.trim(); if (v) { o[t.dataset.msg] = o[t.dataset.msg] || {}; o[t.dataset.msg][t.dataset.l] = v; } return o; }, {}),
           late_warning_daily: f.lw.checked, break_after_min: Number(f.brka.value || 0), duty_overdue_min: Number(f.dov.value || 120), reminder_before_start_min: Number(f.rs.value || 0), reminder_before_end_min: Number(f.re.value || 0), duty_reasons: dr } });
         toast('Settings saved');
       } catch (x) { toast(x.message, 'err'); }

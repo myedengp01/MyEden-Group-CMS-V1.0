@@ -33,5 +33,32 @@
       "type": "image/png",
       "purpose": "maskable"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "Clock in / out",
+      "short_name": "Clock in",
+      "description": "Open the clock in / out card",
+      "url": "./#/dashboard?att=1",
+      "icons": [
+        {
+          "src": "../assets/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "My Attendance",
+      "short_name": "Attendance",
+      "url": "./#/me/attendance",
+      "icons": [
+        {
+          "src": "../assets/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
   ]
 }
