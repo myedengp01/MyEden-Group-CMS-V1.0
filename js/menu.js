@@ -62,7 +62,7 @@ window.CMS_MENU = [
     ] },
     { group: 'Time & Leave', icon: 'calendar', items: [
       { route: 'leave', label: 'Leave Records', phase: 6, live: true, source: 'MyPayroll V2.0', desc: 'Leave taken and approved, by person and type.' },
-      { route: 'attendance', label: 'Attendance', phase: 6, live: true, desc: 'Staff clock in / out: live board (in, late, absent, on leave), records, corrections, phones, centre map pins and hours, who clocks in and their own hours.' },
+      { route: 'attendance', label: 'Attendance', phase: 6, live: true, desc: 'Staff clock in / out: live board (in, late, absent, on leave), records, corrections, phones, centre map pins and hours, who clocks in and their own hours, and sending it to payroll.' },
       { route: 'leave/requests', label: 'Leave Requests', phase: 4, live: true, desc: 'Leave applied for in self-service, who approved it, and whether HR has entered it in payroll (payroll leave is still keyed in by hand).' },
       { route: 'leave/balances', label: 'Leave Balances', phase: 6, live: true, source: 'MyPayroll V2.0', desc: 'Entitlements, carry-forward and adjustments.' },
       { route: 'leave/al-calculator', label: 'AL Calculator', phase: 6, live: true, source: 'MyPayroll V2.0', desc: 'Annual leave entitlement and pro-rata calculator.' },

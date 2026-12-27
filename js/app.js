@@ -3866,8 +3866,11 @@
     el.innerHTML = `${pageHead(item)}
       <section class="card me-hero"><div class="avatar lg">${esc(initials(s.name))}</div><div><h3>${esc(s.name || '')}</h3>
         <p class="muted">${esc([s.employee_id, s.title, coShort(s.company)].filter(Boolean).join(' · '))}</p></div></section>
+      <div id="me-att"></div>
       <div class="me-tiles">${tiles.map(([r, ic, t, sub]) => `<a class="card me-tile" href="#/${r}"><span class="t-ic">${icon(ic)}</span><div><b>${esc(t)}</b><small>${esc(sub)}</small></div>${icon('chevron', 'chev')}</a>`).join('')}</div>
       <p class="muted small">Only the parts HR has switched on for you are shown. Ask HR if you need something else.</p>`;
+    // the clock in / out card (same as on the Dashboard, which staff don't see) — PRI-012, v2026.12.27
+    if (selfOn('attendance')) drawAttCard($('#me-att', el), { focus: new URLSearchParams(location.hash.split('?')[1] || '').get('att') === '1' });
   }
 
   // ---------------------------------------------------------------- My Profile
@@ -6577,7 +6580,81 @@
     });
     return leafletReady;
   }
-  const ATT_TABS = [['board', 'Live board'], ['records', 'Records'], ['corrections', 'Corrections'], ['phones', 'Phones'], ['sites', 'Centres & hours'], ['people', 'People'], ['settings', 'Settings']];
+  // ================================================================ Attendance → payroll (PRI-012 A3, v2026.12.27)
+  // CLC 27 Dec 2026: absent working days proposed as unpaid leave (HR ticks); lateness as unpaid hours, switched off until the handbook / LOEC clause;
+  // part-time hours from attendance (HR confirms); overtime only from OTCF, checked against the clock records.
+  const ATT_PAY_KIND = { UPL: 'Unpaid leave', UPH: 'Unpaid hours (late)', PT_HOURS: 'Part-time hours' };
+  async function attPayroll(body, q, go) {
+    const t = new Date(); const def = t.getDate() <= 10 ? new Date(t.getFullYear(), t.getMonth() - 1, 1) : new Date(t.getFullYear(), t.getMonth(), 1);
+    const ym = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const month = /^\d{4}-\d{2}$/.test(q.get('m') || '') ? q.get('m') : ym(def);
+    const D = await API.rpc('cms_att_payroll_preview', { p_period: `${month}-01` });
+    const people = (D.people || []).filter((p) => p.linked);
+    const notLinked = (D.people || []).filter((p) => !p.linked);
+    const final = D.run?.status === 'finalised';
+    const canPost = D.can_post && !final;
+    const f = { v: q.get('v') || 'all' };
+    const tick = new Map(); // key person|kind|date → bool
+    const k = (p, x) => `${p.person_id}|${x.kind}|${x.date}`;
+    people.forEach((p) => (p.proposals || []).forEach((x) => tick.set(k(p, x), x.kind === 'UPH' && !x.enabled ? false : x.posted != null ? true : !!x.default)));
+    const qtyTxt = (x) => (x.kind === 'UPL' ? `${x.qty} day` : `${Number(x.qty).toFixed(2).replace(/\.?0+$/, '')} h${x.minutes ? ` (${x.minutes} min)` : ''}`);
+    const has = { lines: (p) => (p.proposals || []).length > 0, ot: (p) => (p.ot || []).some((o) => !o.info), info: (p) => (p.ot || []).some((o) => o.info), open: (p) => (p.issues || []).some((i) => !i.info) };
+    const V = [['all', 'All', () => true], ['lines', 'With lines for payroll', has.lines], ['ot', 'Overtime to check', has.ot], ['info', 'Possible unclaimed overtime', has.info], ['open', 'Open days', has.open]];
+    const monthName = new Date(`${month}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+    const dShortD = (d) => new Date(`${d}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+    const status = D.mode !== 'live' ? `<div class="info-box">${icon('help')}<div><b>Preview only.</b> Attendance is ${D.mode === 'test' ? 'in a test run' : 'switched off'}; posting to payroll works once it is Live. Test records never go to payroll.</div></div>`
+      : final ? `<div class="warn-box">${icon('lock')}<div><b>The ${esc(monthName)} payroll is finalised.</b> Reopen it in Payroll to post changes.</div></div>`
+      : !D.can_post ? `<div class="info-box">${icon('help')}<div>You can view this, but posting needs the <b>Prepare monthly payroll</b> permission.</div></div>` : '';
+    const draw = () => {
+      const list = people.filter((p) => V.find((x) => x[0] === f.v)[2](p));
+      $('#ap-list', body).innerHTML = list.map((p) => {
+        const pr = p.proposals || []; const ot = p.ot || []; const iss = p.issues || [];
+        const nUPL = pr.filter((x) => x.kind === 'UPL').length; const nUPH = pr.filter((x) => x.kind === 'UPH').length; const nPT = pr.filter((x) => x.kind === 'PT_HOURS').length;
+        const chips = [nUPL ? `<span class="tag bad xs">${nUPL} absent day${nUPL === 1 ? '' : 's'}</span>` : '', nUPH ? `<span class="tag warn xs">${nUPH} late${D.lateness_on ? '' : ' (no deduction)'}</span>` : '',
+          nPT ? `<span class="tag info xs">${nPT} part-time day${nPT === 1 ? '' : 's'}</span>` : '', ot.filter((o) => !o.info).length ? `<span class="tag warn xs">${ot.filter((o) => !o.info).length} overtime to check</span>` : '',
+          ot.filter((o) => o.info).length ? `<span class="tag xs">${ot.filter((o) => o.info).length} possible unclaimed OT</span>` : '', iss.filter((i) => !i.info).length ? `<span class="tag bad xs">${iss.filter((i) => !i.info).length} open</span>` : '',
+          p.posted_count ? `<span class="tag ok xs">${p.posted_count} posted</span>` : ''].filter(Boolean).join(' ');
+        return `<details class="card att-pay" ${list.length <= 3 || f.v !== 'all' ? 'open' : ''}><summary><div><b>${esc(UP(p.name))}</b><small class="sub">${esc([p.employee_code, p.department, p.company].filter(Boolean).join(' · '))}${p.hourly ? ' · hourly-paid' : ''}${p.from ? ` · ${esc(dShortD(p.from))} – ${esc(dShortD(p.to))}` : ' · no days to count yet'}</small></div><div class="att-pay-chips">${chips || '<span class="muted small">Nothing for payroll</span>'}</div></summary>
+          ${pr.length ? `<div class="table-wrap"><table class="data"><thead><tr><th class="chk-col"></th><th>Day</th><th>For payroll</th><th>Why</th><th></th></tr></thead><tbody>
+            ${pr.map((x) => { const key = k(p, x); const dis = !canPost || (x.kind === 'UPH' && !x.enabled);
+              return `<tr class="${x.kind === 'UPH' && !x.enabled ? 'muted' : ''}"><td class="chk-col"><input type="checkbox" data-tk="${esc(key)}" ${tick.get(key) ? 'checked' : ''} ${dis ? 'disabled' : ''} aria-label="Post this line"></td>
+                <td class="nowrap">${esc(dShortD(x.date))}</td><td class="nowrap"><b>${esc(ATT_PAY_KIND[x.kind])}</b> ${esc(qtyTxt(x))}</td>
+                <td class="small">${esc(x.note || '')}${x.existing ? `<small class="sub warn-txt">Already ${x.existing} h entered by hand that day: left unticked so it isn't counted twice.</small>` : ''}${x.kind === 'UPH' && !x.enabled ? '<small class="sub">Lateness deduction is switched off (Settings).</small>' : ''}</td>
+                <td class="nowrap">${x.posted != null ? (Number(x.posted) === Number(x.qty) ? '<span class="tag ok xs">Posted</span>' : `<span class="tag warn xs">Posted ${esc(String(x.posted))}, now ${esc(String(x.qty))}</span>`) : ''}</td></tr>`; }).join('')}
+          </tbody></table></div>` : ''}
+          ${iss.length ? `<ul class="att-pay-list">${iss.map((i) => `<li class="${i.info ? 'info' : 'bad'}">${esc(i.text)}</li>`).join('')}</ul>` : ''}
+          ${ot.length ? `<h4 class="att-pay-h">Overtime checked against the clock records</h4><ul class="att-pay-list">${ot.map((o) => `<li class="${o.info ? 'info' : 'warn'}">${esc(o.text)}${o.serial ? ` <span class="tag xs">${esc(o.serial)}</span>` : ''}</li>`).join('')}</ul>` : ''}
+        </details>`;
+      }).join('') || `<section class="card"><div class="empty">${icon('check-circle')}<p>Nothing here</p><span>${people.length ? 'Try another filter.' : D.mode === 'off' ? 'Attendance is switched off.' : 'Nobody in the attendance link has days to count for this month yet.'}</span></div></section>`;
+      $$('[data-tk]', body).forEach((c) => c.addEventListener('change', () => { tick.set(c.dataset.tk, c.checked); sumUp(); }));
+      sumUp();
+    };
+    const sumUp = () => {
+      const on = [...tick.entries()].filter(([, v]) => v).map(([key]) => key.split('|')[1]);
+      const n = (kk) => on.filter((x) => x === kk).length;
+      const s = $('#ap-sum', body); if (s) s.textContent = `Ticked: ${n('UPL')} unpaid leave day(s) · ${n('UPH')} late day(s) · ${n('PT_HOURS')} part-time day(s)`;
+    };
+    body.innerHTML = `${status}
+      <section class="card"><div class="toolbar"><label class="fld inline"><span>Payroll month</span><input type="month" id="ap-m" value="${esc(month)}" max="${esc(ym(t))}"></label>
+        <div class="seg">${V.map(([kk, l, fn]) => `<button type="button" data-v="${kk}" class="${f.v === kk ? 'on' : ''}">${esc(l)} <span>${people.filter(fn).length}</span></button>`).join('')}</div></div>
+        <p class="small muted">Counts working days from ${D.live_since ? `the day attendance went live (${esc(dShort(D.live_since))})` : 'each person\'s first clock-in'} to yesterday. Absent days are only proposed: tick the ones that really are unpaid (it may be leave not yet recorded or a forgotten clock-in). Overtime is paid only from approved OTCF claims; the checks below flag claims that don't match the clock records. Payroll month: <b>${D.run ? esc(D.run.status === 'finalised' ? 'finalised' : 'draft') : 'not started yet'}</b>. Lateness deduction: <b>${D.lateness_on ? 'on' : 'off'}</b>.</p>
+        ${notLinked.length ? `<p class="small warn-txt">${notLinked.length} ${notLinked.length === 1 ? 'person is' : 'people are'} not in payroll yet and left out: ${esc(notLinked.map((p) => UP(p.name)).join(', '))}.</p>` : ''}</section>
+      <div id="ap-list"></div>
+      ${people.length ? `<div class="att-pay-bar"><span id="ap-sum" class="small"></span>${canPost ? `<button type="button" class="btn primary" id="ap-post">${icon('check-circle')}Post ticked lines to ${esc(monthName)} payroll</button>` : ''}</div>` : ''}`;
+    $('#ap-m', body).addEventListener('change', (e) => { if (e.target.value) go({ tab: 'payroll', m: e.target.value }); });
+    $$('[data-v]', body).forEach((b) => b.addEventListener('click', () => { f.v = b.dataset.v; $$('[data-v]', body).forEach((x) => x.classList.toggle('on', x === b)); draw(); }));
+    draw();
+    $('#ap-post', body)?.addEventListener('click', async () => {
+      const items = []; people.forEach((p) => (p.proposals || []).forEach((x) => { if (tick.get(k(p, x))) items.push({ person_id: p.person_id, kind: x.kind, date: x.date, qty: x.qty, note: x.note }); }));
+      const ppl = people.filter((p) => (p.proposals || []).length || p.posted_count).map((p) => p.person_id);
+      let res = null;
+      const ok = await confirmBox(`Post to the ${monthName} payroll?`, `${items.filter((i) => i.kind === 'UPL').length} unpaid leave day(s), ${items.filter((i) => i.kind === 'UPH').length} late day(s) as unpaid hours and ${items.filter((i) => i.kind === 'PT_HOURS').length} part-time day(s) for ${ppl.length} ${ppl.length === 1 ? 'person' : 'people'}.<br>Anything posted from attendance before for them this month is replaced. Recalculate the payroll month afterwards.`, 'Post', false,
+        async () => { res = await API.rpc('cms_att_payroll_post', { p_period: `${month}-01`, p_people: ppl, p_items: items }); });
+      if (ok) { toast(`Posted ${res.posted} line(s)${res.replaced ? ` · ${res.replaced} earlier line(s) replaced` : ''}`); render(); }
+    });
+  }
+
+  const ATT_TABS = [['board', 'Live board'], ['records', 'Records'], ['corrections', 'Corrections'], ['phones', 'Phones'], ['sites', 'Centres & hours'], ['people', 'People'], ['payroll', 'To payroll'], ['settings', 'Settings']];
   async function attendancePage(item, el) {
     const q = new URLSearchParams(location.hash.split('?')[1] || '');
     const tab = ATT_TABS.some((t) => t[0] === q.get('tab')) ? q.get('tab') : 'board';
@@ -6598,6 +6675,7 @@
       else if (tab === 'phones') await attPhones(body, canE);
       else if (tab === 'sites') await attSites(body, canE);
       else if (tab === 'people') await attPeople(body, canE, canA);
+      else if (tab === 'payroll') await attPayroll(body, q, go);
       else if (tab === 'settings') await attSettings(body);
     } catch (e) { body.innerHTML = errorCard(e.message); wireRetry(el); }
   }
@@ -6876,6 +6954,11 @@
         <div class="fld fld-2"><div class="att-reasons" id="at-reasons"></div>
           <div class="btn-row"><input id="at-rnew" maxlength="60" placeholder="Add a reason"><button type="button" class="btn sm" id="at-radd">${icon('plus')}Add</button></div>
           <small class="muted">Staff pick one of these; "Other" asks them for details.</small></div>
+        <h4 class="fld-2">Payroll link</h4>
+        <label class="fld fld-2"><span>&nbsp;</span><label class="chk"><input type="checkbox" name="pld" ${s.pay_lateness_deduct === true ? 'checked' : ''}> Deduct lateness as unpaid hours (the exact minutes late, EA s.18A)</label>
+          <small class="muted">Keep this off until the Employee Handbook or the offer letters (LOEC) have the lateness clause. While off, lateness still shows in reports and warnings but is never sent to payroll.</small></label>
+        <label class="fld"><span>Overtime check: allow a difference of (minutes)</span><input name="otl" type="number" min="0" max="120" value="${esc(String(s.ot_check_tolerance_min ?? 15))}"></label>
+        <label class="fld"><span>Flag a stay past the normal end with no OTCF claim after (minutes)</span><input name="otu" type="number" min="15" max="600" value="${esc(String(s.ot_unclaimed_min ?? 60))}"></label>
         <h4 class="fld-2">Dashboard faces and messages</h4>
         <label class="fld"><span>"Almost on time" = late up to (minutes) 😬</span><input name="lam" type="number" min="1" max="60" value="${esc(String(s.late_almost_max ?? 5))}"></label>
         <label class="fld"><span>"Very late" = late more than (minutes) 😲</span><input name="lvm" type="number" min="2" max="240" value="${esc(String(s.late_very_min ?? 30))}"></label>
@@ -6898,6 +6981,11 @@
         async () => { res = await API.rpc('cms_att_mode_set', { p_mode: m, p_clear_test: true }); });
       if (ok) { toast(`Attendance: ${MODES.find((x) => x[0] === m)[1]}${res.cleared_records + res.cleared_corrections ? ` · cleared ${res.cleared_records} test records` : ''}`); await loadAttPending(); render(); }
     }));
+    $('#at-set [name=pld]', body)?.addEventListener('change', async (e) => {
+      if (!e.target.checked) return;
+      const ok = await confirmBox('Deduct lateness from pay?', 'Only switch this on once the Employee Handbook or the staff\'s offer letters (LOEC) say lateness is treated as unearned wages. The exact minutes late are then proposed as unpaid hours in Attendance › To payroll (HR still ticks and posts them). Save the settings to apply.', 'Yes, it is in place', true);
+      if (!ok) e.target.checked = false;
+    });
     const reasons = Array.isArray(s.duty_reasons) ? [...s.duty_reasons] : [];
     const drawR = () => {
       $('#at-reasons', body).innerHTML = reasons.map((r, i) => `<span class="att-reason"><input data-ri="${i}" value="${esc(r)}" maxlength="60" aria-label="Reason"><button type="button" class="btn sm ghost" data-rdel="${i}" aria-label="Remove">×</button></span>`).join('') || '<span class="muted small">No reasons yet</span>';
@@ -6915,6 +7003,7 @@
       try {
         await API.rpc('cms_att_settings_save', { p: { grace_minutes: Number(f.grace.value || 0), new_device: f.dev.value, accuracy_flag_m: Number(f.acc.value), accuracy_tolerance_m: Number(f.tol.value), directors_exempt: f.dir.checked,
           late_almost_max: Number(f.lam.value || 5), late_very_min: Number(f.lvm.value || 30),
+          pay_lateness_deduct: f.pld.checked, ot_check_tolerance_min: Number(f.otl.value || 0), ot_unclaimed_min: Number(f.otu.value || 60),
           streak_milestones: [...new Set(f.stk.value.split(/[^0-9]+/).map(Number).filter((x) => x > 0))].sort((a, b) => a - b),
           messages: $$('[data-msg]', f).reduce((o, t) => { const v = t.value.trim(); if (v) { o[t.dataset.msg] = o[t.dataset.msg] || {}; o[t.dataset.msg][t.dataset.l] = v; } return o; }, {}),
           late_warning_daily: f.lw.checked, break_after_min: Number(f.brka.value || 0), duty_overdue_min: Number(f.dov.value || 120), reminder_before_start_min: Number(f.rs.value || 0), reminder_before_end_min: Number(f.re.value || 0), duty_reasons: dr } });

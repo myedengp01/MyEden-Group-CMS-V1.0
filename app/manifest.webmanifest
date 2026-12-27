@@ -39,7 +39,7 @@
       "name": "Clock in / out",
       "short_name": "Clock in",
       "description": "Open the clock in / out card",
-      "url": "./#/dashboard?att=1",
+      "url": "./#/me?att=1",
       "icons": [
         {
           "src": "../assets/icons/icon-192.png",

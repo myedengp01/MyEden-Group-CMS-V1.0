@@ -1701,3 +1701,18 @@ th.chk-col, td.chk-col { width: 34px; }
 .att-cel-box b { display: block; font-size: 19px; } .att-cel-box p { margin: 8px 0 0; color: var(--mute); }
 @keyframes attfade { from { opacity: 0; } } @keyframes attpop { from { transform: scale(.7); opacity: 0; } }
 @media (max-width: 760px) { .att-dash-main { grid-template-columns: 1fr; } .att-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .att-face { font-size: 38px; } }
+/* PRI-012 A3 · attendance → payroll */
+.att-pay { padding: 0; margin-bottom: 10px; }
+.att-pay > summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 14px 16px; flex-wrap: wrap; }
+.att-pay > summary::-webkit-details-marker { display: none; }
+.att-pay > summary::before { content: "›"; font-size: 20px; color: var(--mute); transition: transform .2s; margin-right: 4px; }
+.att-pay[open] > summary::before { transform: rotate(90deg); }
+.att-pay > summary > div:first-of-type { flex: 1; min-width: 200px; }
+.att-pay-chips { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.att-pay > :not(summary) { margin: 0 16px 12px; }
+.att-pay tr.muted td { opacity: .6; }
+.att-pay-h { font-size: 13.5px; margin: 10px 16px 6px; }
+.att-pay-list { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.att-pay-list li { font-size: 13.5px; padding: 6px 10px; border-radius: 9px; border-left: 3px solid var(--line); background: var(--soft); }
+.att-pay-list li.bad { border-left-color: #dc3545; } .att-pay-list li.warn { border-left-color: #ef7a1a; } .att-pay-list li.info { border-left-color: #2c86f0; }
+.att-pay-bar { position: sticky; bottom: 10px; display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 10px 14px; border-radius: 14px; background: var(--card, #fff); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(10,20,40,.12); margin-top: 8px; }

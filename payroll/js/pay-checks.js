@@ -8,6 +8,9 @@
 //   nonwork  leave on a day that is not a working day (public holiday, rest / off day), or outside the employment dates
 //   otleave  overtime on a full day of leave
 //   salary   salary or recurring allowances different from last month
+//   att_post attendance lines for payroll not posted yet, or attendance changed after posting (PRI-012 A3, v2026.12.27)
+//   att_open days without a clock-out, or attendance corrections still waiting for approval
+//   att_ot   overtime (OTCF) that does not tally with the clock records, and long stays / off-day work with no claim
 // "Confirm" keeps a record (who, when, the figures confirmed); if the figures change, the check shows again.
 import { loadLeaveYear, loadHolidaySet, balancesFor, LEAVE_LABELS } from './leave-data.js';
 import { countLeaveDays } from './engines/leave.js';
@@ -27,6 +30,7 @@ const COUNTED = ['AL', 'SL', 'HPL', 'RL', 'CPL', 'UPL'];
 export const CHECK_TITLES = {
   settle: 'Final settlement differs from the leave balance', changes: 'Changed since the draft was saved', upl: 'Unpaid leave while annual leave is available',
   alover: 'Annual leave over the balance', nonwork: 'Leave on a non-working day', otleave: 'Overtime on a leave day', salary: 'Salary or allowance changed',
+  att_post: 'Attendance not posted to payroll', att_open: 'Attendance days still open', att_ot: 'Overtime vs clock records',
 };
 
 /**
@@ -158,6 +162,13 @@ export async function payrollChecks(sb, D, lines) {
     if (!out.length) continue;
     items.push({ key: `salary:${l.assignment_id}`, kind: 'salary', employee_id: l.employee_id, name: l.emp_name,
       text: `Pay set-up differs from ${monthLabel(prev)}.`, detail: [...out, 'Confirm the change is intended.'], fingerprint: out.join('|') });
+  }
+
+  // 8 · attendance (PRI-012 A3): worked out in the database from the clock records; only for people in this month's payroll
+  const att = await safe('Attendance', async () => { const r = await sb.rpc('cms_att_payroll_checks', { p_period: period }); if (r.error) throw r.error; return r.data; }, null);
+  for (const it of att?.items || []) {
+    const id = Number(it.employee_id); if (!ids.has(id)) continue;
+    items.push({ key: it.key, kind: it.kind, employee_id: id, name: nameOf(id), text: it.text, detail: it.detail || [], fingerprint: String(it.fingerprint ?? '') });
   }
 
   return { items, acks, errors };

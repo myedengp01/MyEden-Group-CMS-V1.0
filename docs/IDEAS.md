@@ -16,7 +16,7 @@ into that release and this entry is updated with the version and how it was impl
 | PRI-009 | 2026-10-22 | HR letters: when a letter is chosen for a person, show that person's facts for that letter type beside the draft (e.g. confirmation / increment: start date, probation end / confirmation due, extensions; resignation: notice period, last day, leave balance) | **Built in v2026.10.22-14:45** |
 | PRI-010 | 2026-10-22 | Switch-over rule: forms, MyPayroll and the CMS run side by side on the same data until confirmed stable; only then are staff redirected to the CMS for all transactions; MEG-EAF V2 applicant and HR system move into the CMS in a later phase | Step B built in v2026.10.22-15:05 (banner + Sync Check); switch-over waits for CLC |
 | PRI-011 | 2026-10-22 | One page per employee with everything about them: personal details, passport-size photo from the MEG-EAF application, IC (front / back) photos, passport, and all other details | **Built in v2026.10.25-23:20** |
-| PRI-012 | 2026-10-29 | Attendance app in the CMS: staff clock in / out on the phone with geo location (centre geofence), attendance records feed payroll (overtime, part-time hours, unpaid absence, allowances) | Decided 2026-12-23; **phase A1 built in v2026.12.23-22:35**, **A2a built in v2026.12.24-15:30**; A2b–A2d, A3 to do |
+| PRI-012 | 2026-10-29 | Attendance app in the CMS: staff clock in / out on the phone with geo location (centre geofence), attendance records feed payroll (overtime, part-time hours, unpaid absence, allowances) | Decided 2026-12-23; **phase A1 built in v2026.12.23-22:35**, **A2a built in v2026.12.24-15:30**, main switch, dashboard card, **A3 built in v2026.12.27-13:30**; A2b–A2d to do |
 | PRI-013 | 2026-11-02 | Pay calculation methods recorded (daily / calendar-day / hourly rates, unpaid leave, overtime, rest day, public holiday, AL payout and buy-back, notice in lieu, leave entitlements, statutory) with 8 open points to decide; idea: a "How pay is worked out" page in the CMS | Recorded — waiting for CLC's decisions on the open points |
 | PRI-014 | 2026-11-03 | Sick leave (EA s.60F): the upgraded quantum (14 → 18 → 22; part time 10 → 13 → 15 from 2027) applies to the whole calendar year in which the 2-year or 5-year service mark is crossed, from 1 January; no proration in the year of joining | **Built in v2026.11.03-17:55** |
 | PRI-020 | 2026-11-07 | Retire the form apps' own sign-in together: once every form (SCF, OTCF, MTCF, PRFAF, TEC) is made in the CMS and stable, all form apps at once get the CMS notice / redirect and become read-only (F3) | Recorded; waits until all forms are stable in the CMS |
@@ -376,11 +376,14 @@ handbook and printed manuals, name tags, anything else HR/Admin adds (item types
 - CLC 2026-12-24: clock in/out on the dashboard with reminders, warnings and the lateness report; encouraging words with faces per occasion. Choices: emoji faces; almost late 1–5 min, late 6–30, very late over 30; streak praise at 5/10/20 working days and a perfect month; suggestions 1–4 (home-screen shortcut, big confirmation, monthly report card, team line); English and 中文.
 - All wording editable per occasion in Settings (English / 中文); thresholds and milestones settable.
 
+### A3 payroll link — built in v2026.12.27-13:30
+- CLC 27 Dec 2026: lateness built as unpaid hours but switched off until the handbook / LOEC clause; absent working days proposed as unpaid leave, HR ticks; overtime only from approved OTCF claims, with the system checking them against the attendance records and flagging any inconsistency (time claimed not tallying with OTCF, no clock in/out records, plus other checks suggested: claimed more than the clock-out allows, marked clock records, long stays / off-day work with no claim); part-time hours from attendance, HR confirms.
+- Attendance › To payroll (preview, tick, post); payroll month checks; posting only when Live and the month is open; re-posting replaces earlier attendance lines.
+
 ### Still to do
 - **A2b** QR (rotating code on a centre screen, centre-only account, refused vs grace-with-reason per centre) + optional kiosk (name + PIN + photo kept 30 days).
 - **A2c** phone reminders (web push; iPhone needs the app on the home screen) and the daily lateness notification.
 - **A2d** monthly timesheet (reporting-line review, HR lock) and import of the current attendance app's Excel export.
-- **A3** payroll link (unpaid absence, lateness deduction after the handbook clause, OT, part-time hours).
 
 ## PRI-013 · Pay calculation methods and open points — recorded 2026-11-02
 - **Recorded in full in [docs/PAY-RULES.md](PAY-RULES.md):** the three rates (daily = basic ÷ 26, calendar-day = basic ÷ days in the month,

@@ -57,7 +57,7 @@ export async function render(el, ctx, params, query) {
         h('td', { colspan: used.length + 1 }, h('div', { class: 'entry-line' },
           h('span', {}, fmtDate(e.work_date)), h('b', {}, `${Number(e.hours)} h`), h('span', {}, OT_CATEGORIES[e.category].label),
           e.from_time ? h('span', { class: 'muted' }, `${String(e.from_time).slice(0, 5)}–${String(e.to_time || '').slice(0, 5)}`) : null,
-          h('span', { class: `tag ${e.source === 'otcf' ? 'info' : ''}` }, e.source === 'otcf' ? 'OTCF' : e.source === 'import' ? 'Workbook' : 'Manual'),
+          h('span', { class: `tag ${e.source === 'otcf' ? 'info' : ''}` }, e.source === 'otcf' ? 'OTCF' : e.source === 'import' ? 'Workbook' : e.source === 'attendance' ? 'Attendance' : 'Manual'),
           e.work_date < start ? h('span', { class: 'tag warn', title: 'Worked in an earlier month; paid this month at that month’s rate' }, 'late claim') : null,
           e.pay_period && e.pay_period !== start ? h('span', { class: 'tag', title: 'A late claim' }, `paid in ${e.pay_period.slice(0, 7)}`) : null,
           e.note ? h('span', { class: 'small muted' }, e.note) : null)),
