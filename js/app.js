@@ -4718,6 +4718,8 @@
       rows: (row?.line_items || []).map((r) => ({ ...r, receipts: r.receipts || [] })),
     };
     if (!D.rows.length) D.rows.push({ date: '', supplier: '', item: '', amount: '', remarks: '', receipts: [] });
+    try { const pf = !row && JSON.parse(sessionStorage.getItem('attPrefillScf') || 'null'); sessionStorage.removeItem('attPrefillScf');
+      if (pf) Object.assign(D.rows[0], { date: pf.date || '', item: pf.item || '', remarks: 'From attendance (out on duty)' }); } catch (e) { /* no prefill */ }
     const req = C.settings?.receipts_required !== false;
     let saving = null; let dirty = false; let timer = null;
     const body = $('#scf-body', el);
@@ -5015,6 +5017,9 @@
     const D = { company: row ? ((C.companies.find((c) => c.mtcf === row.company_code) || {}).code || C.company) : C.company,
       trips: (row?.trips || []).map((t) => ({ ...t, receipts: t.receipts || [] })) };
     if (!D.trips.length) D.trips.push({ date: '', purpose: '', start_location: '', end_location: '', distance_km: '', remarks: '', receipts: [] });
+    // PRI-012 B: opened from "I'm back" after going out on duty
+    try { const pf = !row && JSON.parse(sessionStorage.getItem('attPrefillMtcf') || 'null'); sessionStorage.removeItem('attPrefillMtcf');
+      if (pf) Object.assign(D.trips[0], { date: pf.date || '', purpose: pf.purpose || '', start_location: pf.start_location || '', remarks: 'From attendance (out on duty)' }); } catch (e) { /* no prefill */ }
     const rate = () => Number((C.companies.find((c) => c.code === D.company) || {}).rate || 0);
     const km = () => D.trips.reduce((s, t) => s + (parseFloat(t.distance_km) || 0), 0);
     let saving = null; let dirty = false; let timer = null;
@@ -6157,9 +6162,9 @@
   const ATT_ST = { in: ['In', 'ok'], out: ['Clocked out', 'ok'], no_out: ['No clock-out', 'bad'], absent: ['Absent', 'bad'], leave: ['On leave', ''], holiday: ['Holiday', ''],
     off: ['Off day', ''], not_yet: ['Not in yet', 'warn'], future: ['—', ''], lunch: ['At lunch', ''], duty: ['Out on duty', 'warn'] };
   const ATT_FLAG = { outside: 'Outside the area', low_accuracy: 'Poor GPS', pin_not_set: 'Centre pin not set yet', new_device: 'New phone', correction: 'Correction',
-    not_required: 'Test (does not need to clock in)', duty_not_back: 'Clocked out while out on duty' };
+    not_required: 'Test (does not need to clock in)', duty_not_back: 'Clocked out while out on duty', other_centre: 'Another centre', sent_later: 'Saved offline, sent later', no_location: 'No location', photo_removed: 'Photo removed (kept days passed)' };
   // A2a (v2026.12.24): lunch out/back is a log only (the fixed break is deducted); going out on duty needs a reason and counts as work
-  const ATT_KIND = { in: 'Clock in', out: 'Clock out', lunch_out: 'Lunch out', lunch_in: 'Back from lunch', duty_out: 'Out on duty', duty_back: 'Back from duty' };
+  const ATT_KIND = { in: 'Clock in', out: 'Clock out', lunch_out: 'Lunch out', lunch_in: 'Back from lunch', duty_out: 'Out on duty', duty_back: 'Back from duty', duty_tag: 'Location tag' };
   const attKind = (k) => ATT_KIND[k] || k;
   const attHM = (m) => { m = Math.max(0, Math.round(Number(m) || 0)); const h = Math.floor(m / 60); const r = m % 60; return h ? `${h} h${r ? ` ${r} min` : ''}` : `${r} min`; };
   const attWorked = (d) => (d?.worked_min != null ? attHM(d.worked_min) : '—');
@@ -6226,13 +6231,15 @@
       times: (n) => `${n} time${n === 1 ? '' : 's'}`, days: (n) => `${n} day${n === 1 ? '' : 's'}`, better: 'better', worse: 'more', same: 'same', team: 'My team today',
       t_in: 'in', t_late: 'late', t_duty: 'out on duty', t_notin: 'not in yet', notice: 'Before your first clock-in, please read and agree to the attendance notice.', agree: 'Read the notice',
       test: 'Test run: your records are cleared when attendance goes live.', clocked_in: 'Clocked in', clocked_out: 'Clocked out', where: 'Where to', details: 'Details (needed for "Other")', go: 'Go out',
-      morning: 'Good morning', afternoon: 'Good afternoon', evening: 'Good evening' },
+      morning: 'Good morning', afternoon: 'Good afternoon', evening: 'Good evening', tag: 'Tag my location', back_by: 'back by', saved: 'Saved on this phone',
+      abs: (d) => `No clock-in on ${d}: say if this is wrong`, rq: (n) => `${n} attendance request${n === 1 ? '' : 's'} to approve`, wait: 'Waiting for the HOD / PIC' },
     zh: { in: '打卡上班', out: '打卡下班', lunch_out: '午餐外出', lunch_in: '午餐回来', duty_out: '外出办公…', duty_back: '我回来了', title: '今天的考勤',
       late_m: '本月迟到', on_time: '准时', streak: '连续准时', vs: '与上月相比', week: '最近7天', open: '查看我的考勤', fix: '申请更正',
       times: (n) => `${n}次`, days: (n) => `${n}天`, better: '进步', worse: '增加', same: '持平', team: '我的团队今天',
       t_in: '已到', t_late: '迟到', t_duty: '外出办公', t_notin: '未到', notice: '第一次打卡前，请先阅读并同意考勤须知。', agree: '阅读须知',
       test: '测试阶段：正式启用时会清除你的测试记录。', clocked_in: '已打卡上班', clocked_out: '已打卡下班', where: '去哪里', details: '详情（选“Other”时必填）', go: '外出',
-      morning: '早安', afternoon: '午安', evening: '晚上好' },
+      morning: '早安', afternoon: '午安', evening: '晚上好', tag: '标记我的位置', back_by: '预计回来', saved: '已存在手机上',
+      abs: (d) => `${d}没有打卡：如有错误请说明`, rq: (n) => `有${n}个考勤申请待批准`, wait: '等待主管 / PIC 批准' },
   };
   const attLang = () => (store.get('attLang') === 'zh' ? 'zh' : 'en');
   const attDur = (m, lang) => { m = Math.max(0, Math.round(Number(m) || 0)); const h = Math.floor(m / 60); const r = m % 60;
@@ -6282,36 +6289,6 @@
     const min = attDur(L, lang);
     return L <= almost ? ['almost', { ...v, min }] : L <= very ? ['late', { ...v, min }] : ['verylate', { ...v, min }];
   }
-  // shared clock in/out and lunch/duty actions (dashboard card; same checks as My Attendance)
-  async function attClockAction(kind, onMsg, reason) {
-    onMsg('Getting your location…');
-    const loc = await attLocate();
-    onMsg(`Location found (accuracy ${loc.acc} m). Saving…`);
-    try {
-      return await API.rpc('cms_att_clock', { p_kind: kind, p_lat: loc.lat, p_lng: loc.lng, p_accuracy: loc.acc, p_device: attDevice(), p_device_label: attDeviceLabel(), p_reason: reason || null });
-    } catch (x) {
-      if (!/Say why/.test(x.message)) throw x;
-      let why = null;
-      const ok = await modal({ title: 'You are outside your centre', ok: kind === 'in' ? 'Clock in' : 'Clock out',
-        body: `<p>${esc(x.message)}</p><label class="fld"><span>Reason</span><input name="reason" required maxlength="300" placeholder="e.g. outing with the children, training at HQ"></label>`,
-        onOk: async (f) => { if (!f.reason.value.trim()) throw new Error('Say why.'); why = f.reason.value.trim(); } });
-      if (!ok || !why) { onMsg('Not saved.'); return null; }
-      return attClockAction(kind, onMsg, why);
-    }
-  }
-  async function attEventAction(kind, reasons, lang) {
-    const U = ATT_UI[lang || 'en']; let why = null;
-    if (kind === 'duty_out') {
-      const list = Array.isArray(reasons) && reasons.length ? reasons : ['Other'];
-      const ok = await modal({ title: U.duty_out.replace('…', ''), ok: U.go,
-        body: `<label class="fld"><span>${esc(U.where)}</span><select name="r">${list.map((x) => `<option>${esc(x)}</option>`).join('')}</select></label>
-          <label class="fld"><span>${esc(U.details)}</span><input name="d" maxlength="200"></label>`,
-        onOk: async (f) => { const r = f.r.value; const d = f.d.value.trim(); if (/^other$/i.test(r) && !d) throw new Error('Say where you are going.'); why = d ? `${r}: ${d}` : r; } });
-      if (!ok || !why) return null;
-    }
-    let loc = null; try { loc = await attLocate(); } catch (x) { /* only noted for these */ }
-    return API.rpc('cms_att_event', { p_kind: kind, p_lat: loc?.lat ?? null, p_lng: loc?.lng ?? null, p_accuracy: loc?.acc ?? null, p_device: attDevice(), p_reason: why });
-  }
   // big confirmation after clocking in or out (suggestion 2)
   function attCelebrate(face, title, text) {
     try { navigator.vibrate?.(70); } catch (x) { /* not supported */ }
@@ -6320,6 +6297,237 @@
     document.body.appendChild(w);
     const close = () => { w.classList.add('bye'); setTimeout(() => w.remove(), 250); };
     w.addEventListener('click', close); setTimeout(close, 3800);
+  }
+  // ================================================================ PRI-012 B (v2026.12.29)
+  // CLC 29 Dec 2026: other centres (admins / directors by default, others by permission with a reason), button colours (green / light red / red),
+  // late, early and late clock-out requests to the HOD / PIC (bell + email), absences (AL if balance, else UPL; staff can say it is wrong),
+  // going out on duty with GPS tags, photo proof (signboard / landmark, no selfie), expected return, mileage / receipt prompts, offline saving
+  const ATT_REQ = { late_in: 'Late clock-in', early_out: 'Early clock-out', late_out: 'Late clock-out', absent: 'No clock-in' };
+  const ATT_REQ_ST = { pending: ['Waiting', 'warn'], approved: ['Excused', 'ok'], rejected: ['Not excused', 'bad'], cancelled: ['Cancelled', ''] };
+  const attReqTag = (s) => { const x = ATT_REQ_ST[s] || [s, '']; return `<span class="tag ${x[1]} xs">${esc(x[0])}</span>`; };
+  const attReqTxt = (q) => `${ATT_REQ[q.kind] || q.kind}${q.minutes ? ` · ${attHM(q.minutes)}` : ''}`;
+  const attNotify = (event, id) => { if (id) API.sb().functions.invoke('att-notify', { body: { event, id } }).catch(() => {}); };
+  const attMap = (lat, lng) => (lat != null && lng != null ? `<a href="https://www.google.com/maps?q=${lat},${lng}" target="_blank" rel="noopener">map</a>` : '');
+  // colour of the clock button: green normally; light red when late (up to "very late", 30 min by default) or past the end (+ grace); red after that,
+  // or once the end time has passed with no clock-in. Resets the next day (the day's times come from the server).
+  function attTone(D, kind, now = new Date()) {
+    const T = D?.today_day || {}; const c = D?.cfg || {}; const very = Number(c.late_very_min ?? 30);
+    if (T.workday === false || T.holiday || T.leave || T.half === 'half' || D?.plan?.required === false) return 'green';
+    if (kind === 'in') {
+      if (T.first_in || !T.start_ts) return 'green';
+      const end = T.end_ts ? new Date(T.end_ts) : null; if (end && now > end) return 'red';
+      const late = (now - new Date(T.start_ts)) / 60000 - Number(c.grace_minutes || 0);
+      return late <= 0 ? 'green' : late <= very ? 'lightred' : 'red';
+    }
+    if (!T.end_ts) return 'green';
+    const over = (now - new Date(T.end_ts)) / 60000 - Number(c.out_grace_min || 0);
+    return over <= 0 ? 'green' : over <= very ? 'lightred' : 'red';
+  }
+  const ATT_TONE_TIP = { lightred: 'Late: you will be asked why (it goes to the person you report to)', red: 'Very late: you will be asked why (it goes to the person you report to)' };
+  // photo proof: the phone's back camera; shrunk on the phone and kept in the private attendance photo store
+  function attShrink(file) {
+    return new Promise((ok, bad) => {
+      const img = new Image(); const url = URL.createObjectURL(file);
+      img.onload = () => { const k = Math.min(1, 1280 / Math.max(img.width, img.height)); const cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url); cv.toBlob((b) => (b ? ok(b) : bad(new Error('The photo could not be read.'))), 'image/jpeg', 0.72); };
+      img.onerror = () => { URL.revokeObjectURL(url); bad(new Error('The photo could not be read.')); };
+      img.src = url;
+    });
+  }
+  async function attUpload(D, blob) {
+    const id = crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    const path = `${D.person_id}/${D.today}/${id}.jpg`;
+    const { error } = await API.sb().storage.from('cms-att-photos').upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+    if (error) throw new Error(`The photo could not be saved (${error.message}). Check the internet and try again.`);
+    return path;
+  }
+  async function attPhotoUrl(path) {
+    if (!path) return null;
+    const { data } = await API.sb().storage.from('cms-att-photos').createSignedUrl(path, 600);
+    return data?.signedUrl || null;
+  }
+  // one box for every question: the reason, the photo, where to on duty and when back
+  async function attAsk(D, o) {
+    let out = null; let blob = null;
+    const reasons = Array.isArray(o.reasons) && o.reasons.length ? o.reasons : ['Other'];
+    const bg = Number(D?.cfg?.duty_back_grace_min ?? 15);
+    const ok = await modal({ title: o.title, ok: o.ok || 'Save',
+      body: `${o.message ? `<p>${esc(o.message)}</p>` : ''}${o.help ? `<p class="muted small">${o.help}</p>` : ''}
+        ${o.duty ? `<label class="fld"><span>Where to</span><select name="r">${reasons.map((x) => `<option>${esc(x)}</option>`).join('')}</select></label>
+          <label class="fld"><span>Details <small class="muted">(needed for "Other")</small></span><input name="d" maxlength="200" placeholder="e.g. buying art supplies at the shop"></label>
+          <label class="fld"><span>Back by <small class="muted">(optional; you get a reminder ${bg} min after)</small></span><input name="back" type="time"></label>` : ''}
+        ${o.reason ? `<label class="fld"><span>${esc(o.reasonLabel || 'Reason')}${o.reason === 'optional' ? ' <small class="muted">(optional)</small>' : ''}</span><input name="reason" maxlength="300" value="${esc(o.reasonValue || '')}" placeholder="${esc(o.placeholder || '')}"></label>` : ''}
+        ${o.photo ? `<div class="fld att-photo"><span>Photo of a signboard or landmark${o.photo === 'optional' ? ' <small class="muted">(optional)</small>' : ''} <small class="muted">· no selfie needed</small></span>
+          <label class="btn sm">${icon('plus')}Take a photo<input type="file" accept="image/*" capture="environment" name="ph" hidden></label><img class="att-photo-prev" alt="" hidden><small class="muted" data-phs></small></div>` : ''}`,
+      onOpen: (w) => {
+        const f = $('form', w);
+        f.ph?.addEventListener('change', async () => {
+          const file = f.ph.files?.[0]; if (!file) return; const s = $('[data-phs]', w); s.textContent = 'Getting the photo ready…';
+          try { blob = await attShrink(file); const im = $('.att-photo-prev', w); im.src = URL.createObjectURL(blob); im.hidden = false; s.textContent = `${Math.round(blob.size / 1024)} KB`; }
+          catch (x) { s.textContent = x.message; blob = null; }
+        });
+        setTimeout(() => ($('select, input[name=reason]', f) || $('button[type=submit]', f))?.focus(), 30);
+      },
+      onOk: async (f) => {
+        const r = { reason: null, photo: null, back: null };
+        if (o.duty) { const rr = f.r.value; const d = f.d.value.trim(); if (/^other$/i.test(rr) && !d) throw new Error('Say where you are going.'); r.reason = d ? `${rr}: ${d}` : rr;
+          if (f.back.value) { const t = new Date(`${D.today}T${f.back.value}:00+08:00`); if (t <= new Date()) throw new Error('"Back by" must be later than now.'); r.back = t.toISOString(); } }
+        if (o.reason) { const v = f.reason.value.trim(); if (o.reason === true && !v) throw new Error('Say why.'); if (v) r.reason = o.duty ? `${r.reason} · ${v}` : v; }
+        if (o.photo === true && !blob) throw new Error('Take a photo of a signboard or landmark first.');
+        if (blob) r.photo = await attUpload(D, blob);
+        out = r;
+      } });
+    return ok ? out : null;
+  }
+  // offline saving: a tap with no internet is kept on the phone (time, place and phone included) and sent when the internet is back
+  const attNetErr = (x) => !navigator.onLine || x instanceof TypeError || /Failed to fetch|NetworkError|Load failed|network/i.test(x?.message || '');
+  const attQueue = () => { const q = store.get('attQueue', []); return Array.isArray(q) ? q : []; };
+  let attFlushing = false;
+  async function attFlush(quiet) {
+    if (attFlushing || !navigator.onLine || !state.access) return;
+    let q = attQueue(); if (!q.length) return;
+    attFlushing = true; let sent = 0;
+    try {
+      while (q.length) {
+        const it = q[0];
+        try {
+          const r = await API.rpc(it.fn, it.params);
+          if (r?.request_id) attNotify('request', r.request_id);
+          sent += 1;
+        } catch (x) {
+          if (attNetErr(x)) break;
+          if (/Say why|photo needed/i.test(x.message)) {
+            const a = await attAsk(null, { title: `${attKind(it.params.p_kind)} saved on your phone at ${attTime(it.params.p_client_at)}`, message: x.message, reason: /Say why/.test(x.message) ? true : false, ok: 'Send' });
+            if (a) { it.params.p_reason = a.reason; store.set('attQueue', q); continue; }
+            toast(`${attKind(it.params.p_kind)} at ${attTime(it.params.p_client_at)} was not sent.`, 'err');
+          } else toast(`${attKind(it.params.p_kind)} at ${attTime(it.params.p_client_at)} could not be sent: ${x.message}`, 'err');
+        }
+        q = attQueue().slice(1); store.set('attQueue', q);
+      }
+    } finally { attFlushing = false; }
+    if (sent && !quiet) { toast(`Sent ${sent} clock record${sent === 1 ? '' : 's'} saved on this phone`); loadAttPending(); if (['dashboard', 'me', 'me/attendance'].includes(state.route)) render(); }
+  }
+  window.addEventListener('online', () => attFlush());
+  // every clock and duty action: location, the questions the server asks for, the photo, offline saving, and the email to the HOD / PIC
+  async function attDo(D, kind, onMsg, x = {}) {
+    const c = D.cfg || {}; const isClock = kind === 'in' || kind === 'out';
+    let { reason = null, photo = null, back = null } = x;
+    if (!x.asked) {
+      if (kind === 'duty_out') {
+        const a = await attAsk(D, { title: 'Going out on duty', ok: 'Go out', duty: true, reasons: c.duty_reasons || D.duty_reasons || D.settings?.duty_reasons, photo: c.photo?.out ? true : false,
+          help: 'Your time out counts as working time. Tap <b>Tag my location</b> at each stop and <b>I\'m back</b> when you return.' });
+        if (!a) return null; ({ reason, photo, back } = a);
+      } else if (kind === 'duty_tag') {
+        const a = await attAsk(D, { title: 'Tag my location', ok: 'Tag', reason: 'optional', reasonLabel: 'Where are you', placeholder: 'e.g. Maybank Taman Molek', photo: c.photo?.tag ? true : 'optional' });
+        if (!a) return null; ({ reason, photo } = a);
+      } else if (kind === 'duty_back' && c.photo?.back) {
+        const a = await attAsk(D, { title: 'Back from duty', ok: "I'm back", photo: true }); if (!a) return null; ({ photo } = a);
+      }
+    }
+    onMsg?.('Getting your location…');
+    let loc = null;
+    try { loc = await attLocate(); } catch (e) { if (isClock) throw e; }
+    if (loc) onMsg?.(`Location found (accuracy ${loc.acc} m). Saving…`);
+    const fn = isClock ? 'cms_att_clock' : 'cms_att_event';
+    const params = isClock ? { p_kind: kind, p_lat: loc.lat, p_lng: loc.lng, p_accuracy: loc.acc, p_device: attDevice(), p_device_label: attDeviceLabel(), p_reason: reason, p_photo: photo, p_client_at: null }
+      : { p_kind: kind, p_lat: loc?.lat ?? null, p_lng: loc?.lng ?? null, p_accuracy: loc?.acc ?? null, p_device: attDevice(), p_reason: reason, p_expected_back: back, p_photo: photo, p_client_at: null };
+    try {
+      const r = await API.rpc(fn, params);
+      if (r?.request_id) attNotify('request', r.request_id);
+      return r;
+    } catch (e) {
+      if (attNetErr(e) && c.offline_queue !== false && !photo) {
+        const q = attQueue(); q.push({ fn, params: { ...params, p_client_at: new Date().toISOString() } }); store.set('attQueue', q);
+        toast('No internet: saved on this phone. It is sent by itself when the internet is back.');
+        return { queued: true, at: new Date().toISOString() };
+      }
+      if (/Say why|photo needed/i.test(e.message)) {
+        const needPhoto = /photo needed/i.test(e.message);
+        const a = await attAsk(D, { title: kind === 'in' ? 'Clock in' : kind === 'out' ? 'Clock out' : attKind(kind), ok: isClock ? (kind === 'in' ? 'Clock in' : 'Clock out') : 'Save',
+          message: e.message.replace(/\s*\(photo needed\)/i, ''), reason: /Say why/.test(e.message) ? true : false, reasonValue: reason, photo: needPhoto,
+          placeholder: kind === 'in' ? 'e.g. traffic jam, took my child to the clinic' : kind === 'out' ? 'e.g. doctor appointment, stayed for a parent meeting' : '' });
+        if (!a) { onMsg?.('Not saved.'); return null; }
+        return attDo(D, kind, onMsg, { asked: true, reason: a.reason || reason, photo: a.photo || photo, back });
+      }
+      throw e;
+    }
+  }
+  // after "I'm back": offer the mileage claim and, after a purchase, the receipt claim (both off by default)
+  async function attAfterDuty(D, r) {
+    const c = D.cfg || {}; const d = (r?.day?.duty || []).slice(-1)[0]; if (!d) return;
+    const date = D.today; const why = d.reason || '';
+    if (c.mileage_prompt === true) {
+      const go = await confirmBox('Claim mileage for this trip?', `${esc(why)} · ${esc(attTime(d.out))}–${esc(attTime(d.back))}<br>The Mileage Claim opens with the date and purpose filled in; add the places and the kilometres.`, 'Open the mileage claim', false);
+      if (go) { sessionStorage.setItem('attPrefillMtcf', JSON.stringify({ date, purpose: why, start_location: D.plan?.site || '' })); location.hash = '#/me/claims/mtcf'; return true; }
+    }
+    if (c.receipt_prompt === true && /purchas|buy|shop|beli|买/i.test(why)) {
+      const go = await confirmBox('Add the receipt to a staff claim?', `${esc(why)}<br>The Staff Claim opens with the date and item filled in; add the amount and a photo of the receipt.`, 'Open the staff claim', false);
+      if (go) { sessionStorage.setItem('attPrefillScf', JSON.stringify({ date, item: why })); location.hash = '#/me/claims/scf'; return true; }
+    }
+    return false;
+  }
+  // the requests and absences parts of My Attendance (and the approver's list)
+  function attReqHtml(D) {
+    const mine = (D.my_requests || []).filter((q) => q.kind !== 'absent' || q.status === 'pending').slice(0, 12);
+    const todo = D.req_to_approve || []; const abs = D.absences || [];
+    return `${abs.length ? `<section class="card att-abs"><div class="card-head"><h3>${icon('bell')}No clock-in</h3><span class="muted small">Working days with no clock-in and no leave</span></div>
+        ${abs.map((a) => `<div class="me-item"><div><b>${esc(new Date(`${a.work_date}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }))}</b>${Number(a.days) === 0.5 ? ' <span class="tag xs">half day</span>' : ''}
+          <small class="sub">${a.status === 'disputed' ? `You said: ${esc(a.reply || '')} · waiting for the HOD / PIC` : 'Will be taken as annual leave if you have balance, otherwise unpaid leave (HR checks it at payroll).'}</small></div>
+          ${a.status === 'proposed' ? `<div class="btn-row"><button type="button" class="btn sm" data-absno="${esc(a.id)}">This is wrong…</button></div>` : '<span class="tag warn xs">Waiting</span>'}</div>`).join('')}</section>` : ''}
+      ${todo.length ? `<section class="card"><div class="card-head"><h3>${icon('clock')}Requests to approve</h3><span class="muted small">Late, early or no clock-in · approved = excused</span></div>
+        ${todo.map((q) => `<div class="me-item"><div><b>${esc(UP(q.name))}</b><small class="sub">${esc(q.employee_id || '')} · ${dShort(q.work_date)} · ${esc(attReqTxt(q))}</small><small class="sub">${esc(q.reason)}</small></div>
+          <div class="btn-row"><button type="button" class="btn sm primary" data-rqok="${esc(q.id)}">Approve</button><button type="button" class="btn sm" data-rqno="${esc(q.id)}">Reject…</button></div></div>`).join('')}</section>` : ''}
+      ${mine.length ? `<section class="card"><div class="card-head"><h3>My requests</h3><span class="muted small">Goes to ${esc(D.approver || 'HR')}</span></div><div class="table-wrap"><table class="data"><tbody>
+        ${mine.map((q) => `<tr><td class="nowrap">${dShort(q.work_date)}<small class="sub">${esc(attReqTxt(q))}</small></td><td>${esc(q.reason)}${q.decision_note || q.decided_by_name ? `<small class="sub">${esc(q.decided_by_name || '')}${q.decision_note ? `: ${esc(q.decision_note)}` : ''}</small>` : ''}</td>
+          <td>${attReqTag(q.status)}</td><td>${q.status === 'pending' ? `<button type="button" class="btn sm ghost" data-rqcancel="${esc(q.id)}">Cancel</button>` : ''}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
+      ${D.can_outings ? '<section class="card" id="att-outings"></section>' : ''}`;
+  }
+  async function attReqDecide(list, id, approve) {
+    const q = list.find((x) => x.id === id); if (!q) return false;
+    const head = `${esc(dShort(q.work_date))}: ${esc(attReqTxt(q))}<br>${esc(q.reason)}`;
+    const ok = approve ? await confirmBox(`Approve · ${UP(q.name)}`, `${head}<br><span class="muted small">Approved = excused: not counted as late${q.kind === 'absent' ? ' / absent' : ''}.</span>`, 'Approve', false,
+      () => API.rpc('cms_att_request_decide', { p_id: id, p_approve: true, p_note: null }))
+      : await modal({ title: `Reject · ${UP(q.name)}`, ok: 'Reject', danger: true, body: `<p class="small">${head}</p><label class="fld"><span>Why (they will see this)</span><input name="note" required maxlength="300"></label>`,
+        onOk: async (f) => { if (!f.note.value.trim()) throw new Error('Say why.'); await API.rpc('cms_att_request_decide', { p_id: id, p_approve: false, p_note: f.note.value.trim() }); } });
+    if (ok) { attNotify('decided', id); toast(approve ? 'Approved' : 'Rejected'); loadAttPending(); }
+    return ok;
+  }
+  function attReqWire(el, D) {
+    $$('[data-rqok]', el).forEach((b) => b.addEventListener('click', async () => { if (await attReqDecide(D.req_to_approve, b.dataset.rqok, true)) render(); }));
+    $$('[data-rqno]', el).forEach((b) => b.addEventListener('click', async () => { if (await attReqDecide(D.req_to_approve, b.dataset.rqno, false)) render(); }));
+    $$('[data-rqcancel]', el).forEach((b) => b.addEventListener('click', async () => {
+      if (await confirmBox('Cancel this request?', 'It will no longer wait for approval; the lateness or early clock-out then stands.', 'Cancel it', true, () => API.rpc('cms_att_request_cancel', { p_id: b.dataset.rqcancel }))) { toast('Cancelled'); loadAttPending(); render(); }
+    }));
+    $$('[data-absno]', el).forEach((b) => b.addEventListener('click', async () => {
+      let r = null;
+      const ok = await modal({ title: 'This is wrong', ok: 'Send to the HOD / PIC',
+        body: '<p class="muted small">Tell the person you report to why there is no clock-in (for example you were at work but forgot, on MC, or out on duty). If they agree it is not taken as leave; remember to apply for any leave you did take.</p><label class="fld"><span>What happened</span><input name="reason" required maxlength="300"></label>',
+        onOk: async (f) => { if (!f.reason.value.trim()) throw new Error('Say what happened.'); r = await API.rpc('cms_att_absence_reply', { p_id: b.dataset.absno, p_reason: f.reason.value.trim() }); } });
+      if (ok) { if (r?.request_id) attNotify('request', r.request_id); toast(`Sent to ${r?.approver || 'HR'}`); loadAttPending(); render(); }
+    }));
+    const box = $('#att-outings', el);
+    if (box) attOutings(box);
+  }
+  async function attOutings(box) {
+    box.innerHTML = `<div class="card-head"><h3>${icon('users')}Out on duty now</h3></div>${loading()}`;
+    try {
+      const L = await API.rpc('cms_att_outings');
+      box.innerHTML = `<div class="card-head"><h3>${icon('users')}Out on duty now</h3><span class="muted small">${L.length} ${L.length === 1 ? 'person' : 'people'}</span></div>
+        ${L.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Name</th><th>Where to</th><th>Since</th><th>Back by</th><th>Last place</th></tr></thead><tbody>
+        ${L.map((o) => { const mins = o.since ? Math.round((Date.now() - new Date(o.since)) / 60000) : 0;
+          return `<tr><td><b>${esc(UP(o.name))}</b><small class="sub">${esc([o.department, o.site].filter(Boolean).join(' · '))}</small></td><td>${esc(o.reason || '')}</td><td class="nowrap">${attTime(o.since)}<small class="sub">${attHM(mins)}</small></td>
+          <td class="nowrap">${o.expected_back ? attTime(o.expected_back) : '—'}${o.overdue ? ' <span class="tag bad xs">overdue</span>' : ''}</td>
+          <td class="small">${o.last ? `${o.tags ? `Tag ${o.tags}` : 'Going out'} · ${attTime(o.last.at)}${o.last.note ? ` · ${esc(o.last.note)}` : ''} ${attMap(o.last.lat, o.last.lng)}${o.last.photo ? ` · <a href="#" data-ph="${esc(o.last.photo)}">photo</a>` : ''}` : '—'}</td></tr>`; }).join('')}
+        </tbody></table></div>` : '<p class="muted small">Nobody is out on duty.</p>'}`;
+      attPhotoLinks(box);
+    } catch (e) { box.innerHTML = `<p class="muted small">${esc(e.message)}</p>`; }
+  }
+  function attPhotoLinks(el) {
+    $$('[data-ph]', el).forEach((a) => a.addEventListener('click', async (e) => {
+      e.preventDefault(); const u = await attPhotoUrl(a.dataset.ph);
+      if (!u) { toast('The photo is no longer kept.', 'err'); return; }
+      modal({ title: 'Photo proof', ok: null, cancel: 'Close', body: `<img src="${esc(u)}" alt="Photo proof" class="att-photo-big">` });
+    }));
   }
   async function drawAttCard(box, opts = {}) {
     if (!box) return;
@@ -6337,7 +6545,10 @@
       }
       const now = new Date(); const [key, vars] = attMood(D, now, lang); const m = attMsg(key, vars, D, lang);
       const isIn = ['in', 'lunch', 'duty'].includes(T.status); const atLunch = T.status === 'lunch'; const onDuty = !!T.duty_open;
+      const tone = attTone(D, isIn ? 'out' : 'in', now);
       const M = D.month || {}; const PM = D.prev_month || {};
+      const nAbs = (D.absences || []).filter((a) => a.status === 'proposed'); const nRq = (D.req_to_approve || []).length;
+      const dWord = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
       const monthName = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-GB', { month: 'long', year: 'numeric' });
       const missed = D.missed_out ? attMsg('missed', { date: new Date(`${D.missed_out}T00:00:00`).toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) }, D, lang) : null;
       const showReport = new Date(`${D.today}T00:00:00`).getDate() <= 7 && Number(PM.workdays) > 0 && Number(PM.on_time) > 0;
@@ -6354,14 +6565,17 @@
         ${D.mode === 'test' ? `<p class="small muted att-dash-test">${esc(U.test)}</p>` : ''}
         <div class="att-mood mood-${esc(key)}"><span class="att-face" aria-hidden="true">${m.face}</span><p>${esc(m.text)}</p></div>
         ${missed ? `<div class="warn-box att-missed"><span class="att-face sm">${missed.face}</span><div>${esc(missed.text)} <a href="#/me/attendance">${esc(U.fix)} ›</a></div></div>` : ''}
+        ${nAbs.length ? `<div class="warn-box"><span class="att-face sm">🤔</span><div><a href="#/me/attendance">${esc(U.abs(dWord(nAbs[0].work_date)))} ›</a></div></div>` : ''}
+        ${nRq ? `<div class="info-box"><span class="att-face sm">📝</span><div><a href="#/me/attendance">${esc(U.rq(nRq))} ›</a></div></div>` : ''}
         ${rep ? `<div class="info-box att-report"><span class="att-face sm">${rep.face}</span><div>${esc(rep.text)}</div></div>` : ''}
         <div class="att-dash-main">
           <div class="att-dash-now"><b id="ad-time">${fmtTime(now)}</b><small>${P.site ? `${esc(P.site)}${P.work_start ? ` · ${esc(P.work_start)}–${esc(P.work_end)}` : ''}` : ''}</small>
             <span>${attTag(T)} ${T.first_in ? `<span class="muted small">${esc(attTime(T.first_in))}${T.last_out ? ` – ${esc(attTime(T.last_out))}` : ''}</span>` : ''}</span></div>
           <div class="att-dash-btns">
-            ${T.status === 'out' && P.required !== false ? '' : `<button type="button" class="btn att-btn ${isIn ? 'out' : 'in'}" id="ad-clock" ${P.site ? '' : 'disabled'}>${icon('clock')}${esc(isIn ? U.out : U.in)}</button>`}
-            ${isIn ? `<div class="att-sub">${onDuty ? '' : `<button type="button" class="btn" data-adev="${atLunch ? 'lunch_in' : 'lunch_out'}">${esc(atLunch ? U.lunch_in : U.lunch_out)}</button>`}
+            ${T.status === 'out' && P.required !== false ? '' : `<button type="button" class="btn att-btn ${isIn ? 'out' : 'in'} tone-${tone}" id="ad-clock" ${P.site || (D.centres?.names || []).length ? '' : 'disabled'} ${ATT_TONE_TIP[tone] ? `title="${esc(ATT_TONE_TIP[tone])}"` : ''}>${icon('clock')}${esc(isIn ? U.out : U.in)}</button>`}
+            ${isIn ? `<div class="att-sub">${onDuty ? `<button type="button" class="btn" data-adev="duty_tag">${esc(U.tag)}</button>` : `<button type="button" class="btn" data-adev="${atLunch ? 'lunch_in' : 'lunch_out'}">${esc(atLunch ? U.lunch_in : U.lunch_out)}</button>`}
               ${atLunch ? '' : `<button type="button" class="btn ${onDuty ? 'primary' : ''}" data-adev="${onDuty ? 'duty_back' : 'duty_out'}">${esc(onDuty ? U.duty_back : U.duty_out)}</button>`}</div>` : ''}
+            ${onDuty && (T.duty || []).slice(-1)[0]?.expected_back ? `<small class="muted">${esc(U.back_by)} ${esc(attTime((T.duty || []).slice(-1)[0].expected_back))}</small>` : ''}
             <p class="muted small" id="ad-msg"></p>
           </div>
         </div>
@@ -6381,8 +6595,9 @@
       $('#ad-clock', box)?.addEventListener('click', async (e) => {
         const b = e.currentTarget; const kind = isIn ? 'out' : 'in'; busy = true; b.disabled = true; b.classList.add('busy');
         try {
-          const r = await attClockAction(kind, say);
+          const r = await attDo(D, kind, say);
           if (!r) { busy = false; b.disabled = false; b.classList.remove('busy'); return; }
+          if (r.queued) { busy = false; b.classList.remove('busy'); attCelebrate('📶', `${ATT_UI[attLang()].saved} · ${attTime(r.at)}`, kind === 'in' ? ATT_UI[attLang()].clocked_in : ATT_UI[attLang()].clocked_out); say(ATT_UI[attLang()].saved); return; }
           if (r.blocked) { say(r.message); toast(r.message, 'err'); busy = false; b.disabled = false; b.classList.remove('busy'); return; }
           busy = false;
           D = await API.rpc('cms_att_dash', { p_device: attDevice() });
@@ -6394,11 +6609,13 @@
       $$('[data-adev]', box).forEach((b) => b.addEventListener('click', async () => {
         busy = true; b.disabled = true;
         try {
-          const r = await attEventAction(b.dataset.adev, D.settings?.duty_reasons, attLang());
+          const r = await attDo(D, b.dataset.adev, say);
           busy = false;
           if (!r) { b.disabled = false; return; }
           toast(`${attKind(b.dataset.adev)} · ${attTime(r.at)}`);
+          if (r.queued) { b.disabled = false; return; }
           D = await API.rpc('cms_att_dash', { p_device: attDevice() }); loadAttPending(); paint();
+          if (b.dataset.adev === 'duty_back') await attAfterDuty(D, r);
         } catch (x) { busy = false; b.disabled = false; say(x.message); toast(x.message, 'err'); }
       }));
       return true;
@@ -6454,25 +6671,31 @@
       ? `<div class="warn-box att-late">${icon('clock')}<div><b>You were late ${attHM(T.late_min)} today</b> (start ${esc(T.work_start || P.work_start || '')}, clocked in ${attTime(T.first_in)}).<br>This month: late ${num(ML.count)} time${ML.count === 1 ? '' : 's'}, ${attHM(ML.minutes)} in total.</div></div>` : '';
     const dutyBox = T.duty_overdue ? `<div class="warn-box">${icon('bell')}<div><b>You have been out on duty for ${attHM((T.duty || []).slice(-1)[0]?.minutes)}.</b> Tap <b>I'm back</b> when you return.</div></div>` : '';
     const dutyNow = onDuty ? (T.duty || []).slice(-1)[0] : null;
+    const tone = attTone(D, isIn ? 'out' : 'in');
+    const others = (D.centres?.names || []).filter((n) => n !== P.site);
+    const centresNote = D.centres?.any || others.length ? `<p class="muted small">You can also clock in at ${D.centres?.any ? 'any centre' : esc(others.join(', '))}${D.exempt ? ' (no reason asked)' : ' (you are asked why each time)'}.</p>` : '';
+    const queued = attQueue().length;
     $('#ma-body', el).innerHTML = `
-      ${testNote}${devNote}${notReq}${lateBox}${dutyBox}
+      ${testNote}${devNote}${notReq}${lateBox}${dutyBox}${queued ? `<div class="warn-box">${icon('phone')}<div><b>${queued} clock record${queued === 1 ? '' : 's'} saved on this phone</b> waiting for the internet. They are sent by themselves; keep the CMS open for a moment once you are online.</div></div>` : ''}
       <section class="card att-hero">
         <div class="att-clock"><b id="ma-time">${fmtTime(new Date())}</b><span>${esc(fmtDate(new Date()))}</span></div>
         <div class="att-plan">${P.site ? `${icon('building')}<span><b>${esc(P.site)}</b><small>${P.work_start ? `Today ${esc(P.work_start)}–${esc(P.work_end)}` : ''}${T.workday === false ? ' · not a working day for you' : ''}</small></span>` : `<span class="muted">No workplace set yet. Ask HR.</span>`}</div>
         <div class="att-now">${attTag(T)} ${attLate(T)}${T.first_in ? ` <span class="muted small">In ${attTime(T.first_in)}${T.last_out ? ` · out ${attTime(T.last_out)}` : ''}</span>` : ''}</div>
-        <button type="button" class="btn att-btn ${isIn ? 'out' : 'in'}" id="ma-clock" ${P.site ? '' : 'disabled'}>${icon('clock')}${isIn ? 'Clock out' : 'Clock in'}</button>
+        <button type="button" class="btn att-btn ${isIn ? 'out' : 'in'} tone-${tone}" id="ma-clock" ${P.site || (D.centres?.names || []).length ? '' : 'disabled'} ${ATT_TONE_TIP[tone] ? `title="${esc(ATT_TONE_TIP[tone])}"` : ''}>${icon('clock')}${isIn ? 'Clock out' : 'Clock in'}</button>
+        ${ATT_TONE_TIP[tone] ? `<p class="small att-tone-note ${tone}">${esc(ATT_TONE_TIP[tone])}.</p>` : ''}
         ${isIn ? `<div class="att-sub">
-          ${onDuty ? '' : `<button type="button" class="btn" data-ev="${atLunch ? 'lunch_in' : 'lunch_out'}">${atLunch ? 'Back from lunch' : 'Lunch out'}</button>`}
+          ${onDuty ? '<button type="button" class="btn" data-ev="duty_tag">Tag my location</button>' : `<button type="button" class="btn" data-ev="${atLunch ? 'lunch_in' : 'lunch_out'}">${atLunch ? 'Back from lunch' : 'Lunch out'}</button>`}
           ${atLunch ? '' : `<button type="button" class="btn ${onDuty ? 'primary' : ''}" data-ev="${onDuty ? 'duty_back' : 'duty_out'}">${onDuty ? 'I\'m back' : 'Going out on duty…'}</button>`}
-        </div>${dutyNow ? `<p class="small att-dutynow">Out on duty since ${attTime(dutyNow.out)} · ${esc(dutyNow.reason || '')}</p>` : ''}
+        </div>${dutyNow ? `<p class="small att-dutynow">Out on duty since ${attTime(dutyNow.out)} · ${esc(dutyNow.reason || '')}${dutyNow.expected_back ? ` · back by ${attTime(dutyNow.expected_back)}` : ''}${(dutyNow.tags || []).length ? ` · ${dutyNow.tags.length} tag${dutyNow.tags.length === 1 ? '' : 's'}` : ''}</p>` : ''}
         <p class="muted small">Lunch is a log only; the fixed ${num(P.break_min ?? 60)}-minute break is taken off your hours. Going out on duty counts as working time.</p>` : ''}
-        <p class="muted small" id="ma-msg">Your location is read only when you tap the button.${P.pin_set === false ? ' (HR has not placed your centre on the map yet; your clock-ins are recorded and marked for HR.)' : ` Clock in within ${esc(String(P.radius_m || ''))} m of ${esc(P.site || 'your centre')}.`}</p>
+        <p class="muted small" id="ma-msg">Your location is read only when you tap the button.${P.pin_set === false ? ' (HR has not placed your centre on the map yet; your clock-ins are recorded and marked for HR.)' : ` Clock in within ${esc(String(P.radius_m || ''))} m of ${esc(P.site || 'your centre')}.`}</p>${centresNote}
       </section>
-      ${(T.records || []).length ? `<section class="card"><div class="card-head"><h3>Today</h3></div>${T.records.map((r) => `<div class="att-rec"><b>${esc(attKind(r.kind))}</b><span>${attTime(r.at)}</span><span class="muted small">${r.reason ? esc(r.reason) : r.distance_m != null ? `${num(r.distance_m)} m from the centre` : ''}</span>${attFlags(r.flags)}</div>`).join('')}
+      ${(T.records || []).length ? `<section class="card"><div class="card-head"><h3>Today</h3></div>${T.records.map((r) => `<div class="att-rec"><b>${esc(attKind(r.kind))}</b><span>${attTime(r.at)}</span><span class="muted small">${r.reason ? esc(r.reason) : r.distance_m != null ? `${num(r.distance_m)} m from the centre` : ''}${r.site && r.kind !== 'duty_tag' ? ` · ${esc(r.site)}` : ''}${r.kind.startsWith('duty') ? ` ${attMap(r.lat, r.lng)}` : ''}${r.photo ? ` · <a href="#" data-ph="${esc(r.photo)}">photo</a>` : ''}</span>${attFlags(r.flags)}</div>`).join('')}
         ${T.worked_min != null ? `<p class="small">Worked ${attHM(T.worked_min)}${T.break_min ? ` (after the ${T.break_min}-minute break)` : ''}${T.lunch_min ? ` · lunch logged ${attHM(T.lunch_min)}` : ''}</p>` : ''}</section>` : ''}
+      ${attReqHtml(D)}
       ${(D.team || []).length ? `<section class="card"><div class="card-head"><h3>${icon('users')}My team today</h3><span class="muted small">People who report to you</span></div>
         <div class="table-wrap"><table class="data"><thead><tr><th>Name</th><th>Status</th><th>In</th><th>Out</th><th>Late this month</th></tr></thead><tbody>
-        ${D.team.map((p) => `<tr><td><b>${esc(UP(p.name))}</b><small class="sub">${esc([p.employee_id, p.department].filter(Boolean).join(' · '))}</small></td><td>${attTag(p.day)} ${attLate(p.day)}${p.day.duty_open ? `<small class="sub">${esc((p.day.duty || []).slice(-1)[0]?.reason || '')}</small>` : ''}</td>
+        ${D.team.map((p) => `<tr><td><b>${esc(UP(p.name))}</b><small class="sub">${esc([p.employee_id, p.department].filter(Boolean).join(' · '))}</small></td><td>${attTag(p.day)} ${attLate(p.day)}${p.day.late_excused ? ' <span class="tag ok xs">excused</span>' : ''}${p.day.early_min ? ` <span class="tag warn xs">left ${attHM(p.day.early_min)} early</span>` : ''}${(p.day.requests || []).some((x) => x.status === 'pending') ? ' <span class="tag xs">request waiting</span>' : ''}${p.day.at_site && p.site && p.day.at_site !== p.site ? `<small class="sub">at ${esc(p.day.at_site)}</small>` : ''}${p.day.duty_open ? `<small class="sub">${esc((p.day.duty || []).slice(-1)[0]?.reason || '')}</small>` : ''}</td>
           <td>${attTime(p.day.first_in)}</td><td>${attTime(p.day.last_out)}</td><td>${p.month_late?.count ? `${num(p.month_late.count)}× · ${attHM(p.month_late.minutes)}` : '—'}</td></tr>`).join('')}
         </tbody></table></div></section>` : ''}
       ${D.to_approve.length ? `<section class="card"><div class="card-head"><h3>Corrections for you to approve</h3><span class="muted small">People who report to you</span></div>
@@ -6482,7 +6705,7 @@
           <div class="btn-row"><a class="btn sm ghost" href="#/me/attendance?m=${ym(prev)}">‹ Earlier</a>${next <= new Date() ? `<a class="btn sm ghost" href="#/me/attendance?m=${ym(next)}">Later ›</a>` : ''}<button type="button" class="btn sm" id="ma-fix">Ask for a correction…</button></div></div>
         ${ML.count || sum.absent.length || sum.noout.length ? `<div class="warn-box">${icon('clock')}<div>${[ML.count ? `<b>Late ${ML.count} time${ML.count === 1 ? '' : 's'}, ${attHM(ML.minutes)} in total</b>` : '', sum.absent.length ? `${sum.absent.length} day${sum.absent.length === 1 ? '' : 's'} with no clock-in` : '', sum.noout.length ? `${sum.noout.length} day${sum.noout.length === 1 ? '' : 's'} with no clock-out (ask for a correction)` : ''].filter(Boolean).join(' · ')}</div></div>` : ''}
         <div class="table-wrap"><table class="data"><thead><tr><th>Day</th><th>Status</th><th>In</th><th>Out</th><th>Worked</th><th></th></tr></thead><tbody>
-          ${days.map((d) => `<tr><td class="nowrap">${esc(new Date(`${d.date}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' }))}</td><td>${attTag(d)} ${attLate(d)}</td><td>${attTime(d.first_in)}</td><td>${attTime(d.last_out)}</td>
+          ${days.map((d) => `<tr><td class="nowrap">${esc(new Date(`${d.date}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' }))}</td><td>${attTag(d)} ${attLate(d)}${d.late_excused ? ` <span class="tag ok xs">late ${attHM(d.late_raw)} excused</span>` : ''}${d.early_min ? ` <span class="tag warn xs">left ${attHM(d.early_min)} early</span>` : ''}${(d.requests || []).some((q) => q.status === 'pending') ? ' <span class="tag xs">request waiting</span>' : ''}</td><td>${attTime(d.first_in)}</td><td>${attTime(d.last_out)}</td>
             <td class="nowrap">${attWorked(d)}${(d.duty || []).length ? `<small class="sub">duty ${attHM(d.duty.reduce((a, x) => a + (x.minutes || 0), 0))}</small>` : ''}</td><td>${d.flagged ? attFlags([...new Set((d.records || []).flatMap((r) => r.flags))]) : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No days yet</td></tr>'}
         </tbody></table></div></section>
       ${D.corrections.length ? `<section class="card"><div class="card-head"><h3>My corrections</h3></div><div class="table-wrap"><table class="data"><tbody>
@@ -6491,52 +6714,33 @@
           <td>${c.status === 'pending' ? `<button type="button" class="btn sm ghost" data-ccancel="${esc(c.id)}">Cancel</button>` : ''}</td></tr>`).join('')}</tbody></table></div></section>` : ''}`;
     const tick = setInterval(() => { const t = $('#ma-time'); if (!t) return clearInterval(tick); t.textContent = fmtTime(new Date()); }, 15000);
     const btn = $('#ma-clock', el); const msg = $('#ma-msg', el);
-    const doClock = async (reason) => {
-      btn.disabled = true; btn.classList.add('busy'); msg.textContent = 'Getting your location…';
+    const say = (t) => { if (msg) msg.textContent = t; };
+    btn?.addEventListener('click', async () => {
+      btn.disabled = true; btn.classList.add('busy');
       try {
-        const loc = await attLocate();
-        msg.textContent = `Location found (accuracy ${loc.acc} m). Saving…`;
-        const r = await API.rpc('cms_att_clock', { p_kind: isIn ? 'out' : 'in', p_lat: loc.lat, p_lng: loc.lng, p_accuracy: loc.acc, p_device: dev, p_device_label: attDeviceLabel(), p_reason: reason || null });
-        if (r.blocked) { msg.textContent = r.message; toast('Waiting for HR to approve this phone', 'err'); loadAttPending(); render(); return; }
+        const r = await attDo(D, isIn ? 'out' : 'in', say);
+        if (!r) { btn.disabled = false; btn.classList.remove('busy'); return; }
+        if (r.queued) { attCelebrate('📶', `Saved on this phone · ${attTime(r.at)}`, 'It is sent by itself when the internet is back.'); render(); return; }
+        if (r.blocked) { say(r.message); toast('Waiting for HR to approve this phone', 'err'); loadAttPending(); render(); return; }
         const lm = Number(r.day?.late_min || 0);
         attCelebrate(isIn ? '👋' : lm === 0 ? '😊' : lm <= 5 ? '😬' : lm <= 30 ? '😢' : '😲', `${isIn ? 'Clocked out' : 'Clocked in'} at ${attTime(r.at)}`,
-          (r.flags || []).length ? 'Marked for HR to check.' : isIn ? 'Well done today!' : lm ? `${attHM(lm)} late today.` : 'On time. Great start!');
+          r.request_id ? `Sent to ${r.approver || 'HR'} for approval.` : (r.flags || []).length ? 'Marked for HR to check.' : isIn ? 'Well done today!' : lm ? `${attHM(lm)} late today.` : 'On time. Great start!');
         loadAttPending(); render();
-      } catch (x) {
-        btn.disabled = false; btn.classList.remove('busy');
-        if (/Say why/.test(x.message)) {
-          const ok = await modal({ title: 'You are outside your centre', ok: isIn ? 'Clock in' : 'Clock out',
-            body: `<p>${esc(x.message)}</p><label class="fld"><span>Reason</span><input name="reason" required maxlength="300" placeholder="e.g. outing with the children, training at HQ"></label>`,
-            onOk: async (f) => { if (!f.reason.value.trim()) throw new Error('Say why.'); doClock(f.reason.value.trim()); } });
-          if (!ok) msg.textContent = 'Not saved.';
-          return;
-        }
-        msg.textContent = x.message; toast(x.message, 'err');
-      }
-    };
-    btn?.addEventListener('click', () => doClock(null));
-    const doEvent = async (b, kind, reason) => {
-      b.disabled = true; msg.textContent = 'Getting your location…';
-      let loc = null; try { loc = await attLocate(); } catch (x) { /* the location is only noted for these; carry on without it */ }
-      try {
-        const r = await API.rpc('cms_att_event', { p_kind: kind, p_lat: loc?.lat ?? null, p_lng: loc?.lng ?? null, p_accuracy: loc?.acc ?? null, p_device: dev, p_reason: reason || null });
-        toast(`${attKind(kind)} at ${attTime(r.at)}`); loadAttPending(); render();
-      } catch (x) { b.disabled = false; msg.textContent = x.message; toast(x.message, 'err'); }
-    };
+      } catch (x) { btn.disabled = false; btn.classList.remove('busy'); say(x.message); toast(x.message, 'err'); }
+    });
     $$('[data-ev]', el).forEach((b) => b.addEventListener('click', async () => {
-      const kind = b.dataset.ev;
-      if (kind !== 'duty_out') return doEvent(b, kind, null);
-      const reasons = Array.isArray(D.duty_reasons) && D.duty_reasons.length ? D.duty_reasons : ['Other'];
-      let why = null;
-      const ok = await modal({ title: 'Going out on duty', ok: 'Go out',
-        body: `<p class="muted small">Your time out counts as working time. Tap <b>I'm back</b> when you return.</p>
-          <label class="fld"><span>Where to</span><select name="r">${reasons.map((x) => `<option>${esc(x)}</option>`).join('')}</select></label>
-          <label class="fld"><span>Details <small class="muted">(needed for "Other")</small></span><input name="d" maxlength="200" placeholder="e.g. buying art supplies at the shop"></label>`,
-        onOk: async (f) => { const r = f.r.value; const d = f.d.value.trim();
-          if (/^other$/i.test(r) && !d) throw new Error('Say where you are going.');
-          why = d ? `${r}: ${d}` : r; } });
-      if (ok && why) doEvent(b, 'duty_out', why);
+      const kind = b.dataset.ev; b.disabled = true;
+      try {
+        const r = await attDo(D, kind, say);
+        if (!r) { b.disabled = false; return; }
+        toast(`${attKind(kind)} at ${attTime(r.at)}${r.queued ? ' · saved on this phone' : ''}`);
+        if (r.queued) { b.disabled = false; return; }
+        loadAttPending();
+        if (kind === 'duty_back' && await attAfterDuty(D, r)) return;
+        render();
+      } catch (x) { b.disabled = false; say(x.message); toast(x.message, 'err'); }
     }));
+    attReqWire(el, D); attPhotoLinks(el);
     $('#ma-fix', el).addEventListener('click', async () => {
       const ok = await modal({ title: 'Ask for a correction', ok: 'Send for approval',
         body: `<p class="muted small">For a forgotten clock-in or clock-out, or a wrong time. The person you report to (or HR) approves it; your original record is kept.</p>
@@ -6583,7 +6787,7 @@
   // ================================================================ Attendance → payroll (PRI-012 A3, v2026.12.27)
   // CLC 27 Dec 2026: absent working days proposed as unpaid leave (HR ticks); lateness as unpaid hours, switched off until the handbook / LOEC clause;
   // part-time hours from attendance (HR confirms); overtime only from OTCF, checked against the clock records.
-  const ATT_PAY_KIND = { UPL: 'Unpaid leave', UPH: 'Unpaid hours (late)', PT_HOURS: 'Part-time hours' };
+  const ATT_PAY_KIND = { UPL: 'Unpaid leave', AL: 'Annual leave', ABSENT: 'No clock-in', UPH: 'Unpaid hours (late / early)', PT_HOURS: 'Part-time hours' };
   async function attPayroll(body, q, go) {
     const t = new Date(); const def = t.getDate() <= 10 ? new Date(t.getFullYear(), t.getMonth() - 1, 1) : new Date(t.getFullYear(), t.getMonth(), 1);
     const ym = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -6597,7 +6801,25 @@
     const tick = new Map(); // key person|kind|date → bool
     const k = (p, x) => `${p.person_id}|${x.kind}|${x.date}`;
     people.forEach((p) => (p.proposals || []).forEach((x) => tick.set(k(p, x), x.kind === 'UPH' && !x.enabled ? false : x.posted != null ? true : !!x.default)));
-    const qtyTxt = (x) => (x.kind === 'UPL' ? `${x.qty} day` : `${Number(x.qty).toFixed(2).replace(/\.?0+$/, '')} h${x.minutes ? ` (${x.minutes} min)` : ''}`);
+    // B (CLC 29 Dec 2026): a working day with no clock-in and no leave is annual leave while there is balance, then unpaid leave; HR can change each line
+    const take = new Map(); const bal = new Map(); let balNote = '';
+    if (people.some((p) => (p.proposals || []).some((x) => x.kind === 'ABSENT'))) {
+      try {
+        const lib = await mypImport('leave-data.js'); const L = await lib.loadLeaveYear(mypSb(), Number(month.slice(0, 4)));
+        const end = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0); const asOf = `${month}-${String(end.getDate()).padStart(2, '0')}`;
+        people.forEach((p) => { const pp = L.people.find((x) => x.id === p.employee_id); if (!pp) return;
+          const b = lib.balancesFor(pp, L, asOf).AL?.balance;
+          const back = (p.proposals || []).filter((x) => x.kind === 'ABSENT' && x.posted_kind === 'AL').reduce((a, x) => a + Number(x.posted || 0), 0);   // posted from attendance before: added back
+          if (b != null) bal.set(p.person_id, Math.round((b + back) * 100) / 100); });
+      } catch (e) { balNote = `The annual leave balances could not be worked out (${e.message}); every day is proposed as unpaid leave.`; }
+    }
+    const allot = (p) => { let left = bal.get(p.person_id) ?? 0;
+      (p.proposals || []).filter((x) => x.kind === 'ABSENT').sort((a, b) => a.date.localeCompare(b.date)).forEach((x) => {
+        const key = k(p, x); if (x.posted_kind && !take.has(key)) { take.set(key, x.posted_kind); }
+        if (!take.has(key)) take.set(key, left >= Number(x.qty) ? 'AL' : 'UPL');
+        if (take.get(key) === 'AL' && tick.get(key)) left -= Number(x.qty); }); };
+    people.forEach(allot);
+    const qtyTxt = (x) => (['UPL', 'AL', 'ABSENT'].includes(x.kind) ? `${x.qty} day` : `${Number(x.qty).toFixed(2).replace(/\.?0+$/, '')} h${x.minutes ? ` (${x.minutes} min)` : ''}`);
     const has = { lines: (p) => (p.proposals || []).length > 0, ot: (p) => (p.ot || []).some((o) => !o.info), info: (p) => (p.ot || []).some((o) => o.info), open: (p) => (p.issues || []).some((i) => !i.info) };
     const V = [['all', 'All', () => true], ['lines', 'With lines for payroll', has.lines], ['ot', 'Overtime to check', has.ot], ['info', 'Possible unclaimed overtime', has.info], ['open', 'Open days', has.open]];
     const monthName = new Date(`${month}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
@@ -6609,7 +6831,7 @@
       const list = people.filter((p) => V.find((x) => x[0] === f.v)[2](p));
       $('#ap-list', body).innerHTML = list.map((p) => {
         const pr = p.proposals || []; const ot = p.ot || []; const iss = p.issues || [];
-        const nUPL = pr.filter((x) => x.kind === 'UPL').length; const nUPH = pr.filter((x) => x.kind === 'UPH').length; const nPT = pr.filter((x) => x.kind === 'PT_HOURS').length;
+        const nUPL = pr.filter((x) => x.kind === 'UPL' || x.kind === 'ABSENT').length; const nUPH = pr.filter((x) => x.kind === 'UPH').length; const nPT = pr.filter((x) => x.kind === 'PT_HOURS').length;
         const chips = [nUPL ? `<span class="tag bad xs">${nUPL} absent day${nUPL === 1 ? '' : 's'}</span>` : '', nUPH ? `<span class="tag warn xs">${nUPH} late${D.lateness_on ? '' : ' (no deduction)'}</span>` : '',
           nPT ? `<span class="tag info xs">${nPT} part-time day${nPT === 1 ? '' : 's'}</span>` : '', ot.filter((o) => !o.info).length ? `<span class="tag warn xs">${ot.filter((o) => !o.info).length} overtime to check</span>` : '',
           ot.filter((o) => o.info).length ? `<span class="tag xs">${ot.filter((o) => o.info).length} possible unclaimed OT</span>` : '', iss.filter((i) => !i.info).length ? `<span class="tag bad xs">${iss.filter((i) => !i.info).length} open</span>` : '',
@@ -6618,26 +6840,29 @@
           ${pr.length ? `<div class="table-wrap"><table class="data"><thead><tr><th class="chk-col"></th><th>Day</th><th>For payroll</th><th>Why</th><th></th></tr></thead><tbody>
             ${pr.map((x) => { const key = k(p, x); const dis = !canPost || (x.kind === 'UPH' && !x.enabled);
               return `<tr class="${x.kind === 'UPH' && !x.enabled ? 'muted' : ''}"><td class="chk-col"><input type="checkbox" data-tk="${esc(key)}" ${tick.get(key) ? 'checked' : ''} ${dis ? 'disabled' : ''} aria-label="Post this line"></td>
-                <td class="nowrap">${esc(dShortD(x.date))}</td><td class="nowrap"><b>${esc(ATT_PAY_KIND[x.kind])}</b> ${esc(qtyTxt(x))}</td>
+                <td class="nowrap">${esc(dShortD(x.date))}</td><td class="nowrap">${x.kind === 'ABSENT' ? `<select data-take="${esc(key)}" ${canPost ? '' : 'disabled'} aria-label="Take as"><option value="AL" ${take.get(key) === 'AL' ? 'selected' : ''}>Annual leave</option><option value="UPL" ${take.get(key) === 'UPL' ? 'selected' : ''}>Unpaid leave</option></select> ${esc(qtyTxt(x))}` : `<b>${esc(ATT_PAY_KIND[x.kind])}</b> ${esc(qtyTxt(x))}`}</td>
                 <td class="small">${esc(x.note || '')}${x.existing ? `<small class="sub warn-txt">Already ${x.existing} h entered by hand that day: left unticked so it isn't counted twice.</small>` : ''}${x.kind === 'UPH' && !x.enabled ? '<small class="sub">Lateness deduction is switched off (Settings).</small>' : ''}</td>
                 <td class="nowrap">${x.posted != null ? (Number(x.posted) === Number(x.qty) ? '<span class="tag ok xs">Posted</span>' : `<span class="tag warn xs">Posted ${esc(String(x.posted))}, now ${esc(String(x.qty))}</span>`) : ''}</td></tr>`; }).join('')}
           </tbody></table></div>` : ''}
+          ${pr.some((x) => x.kind === 'ABSENT') ? `<p class="small muted">Annual leave balance at the month end: <b>${bal.has(p.person_id) ? esc(String(bal.get(p.person_id))) : '—'}</b> day(s)${bal.has(p.person_id) ? ' (including any posted from attendance before). Days with no clock-in use it first, then become unpaid leave.' : '.'}</p>` : ''}
           ${iss.length ? `<ul class="att-pay-list">${iss.map((i) => `<li class="${i.info ? 'info' : 'bad'}">${esc(i.text)}</li>`).join('')}</ul>` : ''}
           ${ot.length ? `<h4 class="att-pay-h">Overtime checked against the clock records</h4><ul class="att-pay-list">${ot.map((o) => `<li class="${o.info ? 'info' : 'warn'}">${esc(o.text)}${o.serial ? ` <span class="tag xs">${esc(o.serial)}</span>` : ''}</li>`).join('')}</ul>` : ''}
         </details>`;
       }).join('') || `<section class="card"><div class="empty">${icon('check-circle')}<p>Nothing here</p><span>${people.length ? 'Try another filter.' : D.mode === 'off' ? 'Attendance is switched off.' : 'Nobody in the attendance link has days to count for this month yet.'}</span></div></section>`;
       $$('[data-tk]', body).forEach((c) => c.addEventListener('change', () => { tick.set(c.dataset.tk, c.checked); sumUp(); }));
+      $$('[data-take]', body).forEach((c) => c.addEventListener('change', () => { take.set(c.dataset.take, c.value); sumUp(); }));
       sumUp();
     };
     const sumUp = () => {
-      const on = [...tick.entries()].filter(([, v]) => v).map(([key]) => key.split('|')[1]);
+      const on = [...tick.entries()].filter(([, v]) => v).map(([key]) => (key.split('|')[1] === 'ABSENT' ? take.get(key) || 'UPL' : key.split('|')[1]));
       const n = (kk) => on.filter((x) => x === kk).length;
-      const s = $('#ap-sum', body); if (s) s.textContent = `Ticked: ${n('UPL')} unpaid leave day(s) · ${n('UPH')} late day(s) · ${n('PT_HOURS')} part-time day(s)`;
+      const s = $('#ap-sum', body); if (s) s.textContent = `Ticked: ${n('AL')} annual leave day(s) · ${n('UPL')} unpaid leave day(s) · ${n('UPH')} late / early day(s) · ${n('PT_HOURS')} part-time day(s)`;
     };
     body.innerHTML = `${status}
       <section class="card"><div class="toolbar"><label class="fld inline"><span>Payroll month</span><input type="month" id="ap-m" value="${esc(month)}" max="${esc(ym(t))}"></label>
         <div class="seg">${V.map(([kk, l, fn]) => `<button type="button" data-v="${kk}" class="${f.v === kk ? 'on' : ''}">${esc(l)} <span>${people.filter(fn).length}</span></button>`).join('')}</div></div>
-        <p class="small muted">Counts working days from ${D.live_since ? `the day attendance went live (${esc(dShort(D.live_since))})` : 'each person\'s first clock-in'} to yesterday. Absent days are only proposed: tick the ones that really are unpaid (it may be leave not yet recorded or a forgotten clock-in). Overtime is paid only from approved OTCF claims; the checks below flag claims that don't match the clock records. Payroll month: <b>${D.run ? esc(D.run.status === 'finalised' ? 'finalised' : 'draft') : 'not started yet'}</b>. Lateness deduction: <b>${D.lateness_on ? 'on' : 'off'}</b>.</p>
+        <p class="small muted">Counts working days from ${D.live_since ? `the day attendance went live (${esc(dShort(D.live_since))})` : 'each person\'s first clock-in'} to yesterday. A working day with no clock-in and no leave is proposed as annual leave while the balance lasts, then unpaid leave; the staff member was told and could say it was wrong (shown on the line, and unticked while the HOD / PIC decides). Untick or change any line. Excused lateness and early clock-outs are left out. Overtime is paid only from approved OTCF claims; the checks below flag claims that don't match the clock records. Payroll month: <b>${D.run ? esc(D.run.status === 'finalised' ? 'finalised' : 'draft') : 'not started yet'}</b>. Lateness deduction: <b>${D.lateness_on ? 'on' : 'off'}</b>.</p>
+        ${balNote ? `<p class="small warn-txt">${esc(balNote)}</p>` : ''}
         ${notLinked.length ? `<p class="small warn-txt">${notLinked.length} ${notLinked.length === 1 ? 'person is' : 'people are'} not in payroll yet and left out: ${esc(notLinked.map((p) => UP(p.name)).join(', '))}.</p>` : ''}</section>
       <div id="ap-list"></div>
       ${people.length ? `<div class="att-pay-bar"><span id="ap-sum" class="small"></span>${canPost ? `<button type="button" class="btn primary" id="ap-post">${icon('check-circle')}Post ticked lines to ${esc(monthName)} payroll</button>` : ''}</div>` : ''}`;
@@ -6645,16 +6870,16 @@
     $$('[data-v]', body).forEach((b) => b.addEventListener('click', () => { f.v = b.dataset.v; $$('[data-v]', body).forEach((x) => x.classList.toggle('on', x === b)); draw(); }));
     draw();
     $('#ap-post', body)?.addEventListener('click', async () => {
-      const items = []; people.forEach((p) => (p.proposals || []).forEach((x) => { if (tick.get(k(p, x))) items.push({ person_id: p.person_id, kind: x.kind, date: x.date, qty: x.qty, note: x.note }); }));
+      const items = []; people.forEach((p) => (p.proposals || []).forEach((x) => { if (tick.get(k(p, x))) items.push({ person_id: p.person_id, kind: x.kind === 'ABSENT' ? take.get(k(p, x)) || 'UPL' : x.kind, date: x.date, qty: x.qty, note: x.note }); }));
       const ppl = people.filter((p) => (p.proposals || []).length || p.posted_count).map((p) => p.person_id);
       let res = null;
-      const ok = await confirmBox(`Post to the ${monthName} payroll?`, `${items.filter((i) => i.kind === 'UPL').length} unpaid leave day(s), ${items.filter((i) => i.kind === 'UPH').length} late day(s) as unpaid hours and ${items.filter((i) => i.kind === 'PT_HOURS').length} part-time day(s) for ${ppl.length} ${ppl.length === 1 ? 'person' : 'people'}.<br>Anything posted from attendance before for them this month is replaced. Recalculate the payroll month afterwards.`, 'Post', false,
+      const ok = await confirmBox(`Post to the ${monthName} payroll?`, `${items.filter((i) => i.kind === 'AL').length} annual leave day(s), ${items.filter((i) => i.kind === 'UPL').length} unpaid leave day(s), ${items.filter((i) => i.kind === 'UPH').length} late / early day(s) as unpaid hours and ${items.filter((i) => i.kind === 'PT_HOURS').length} part-time day(s) for ${ppl.length} ${ppl.length === 1 ? 'person' : 'people'}.<br>Anything posted from attendance before for them this month is replaced. Recalculate the payroll month afterwards.`, 'Post', false,
         async () => { res = await API.rpc('cms_att_payroll_post', { p_period: `${month}-01`, p_people: ppl, p_items: items }); });
       if (ok) { toast(`Posted ${res.posted} line(s)${res.replaced ? ` · ${res.replaced} earlier line(s) replaced` : ''}`); render(); }
     });
   }
 
-  const ATT_TABS = [['board', 'Live board'], ['records', 'Records'], ['corrections', 'Corrections'], ['phones', 'Phones'], ['sites', 'Centres & hours'], ['people', 'People'], ['payroll', 'To payroll'], ['settings', 'Settings']];
+  const ATT_TABS = [['board', 'Live board'], ['records', 'Records'], ['corrections', 'Corrections'], ['requests', 'Late & early requests'], ['phones', 'Phones'], ['sites', 'Centres & hours'], ['people', 'People'], ['payroll', 'To payroll'], ['settings', 'Settings']];
   async function attendancePage(item, el) {
     const q = new URLSearchParams(location.hash.split('?')[1] || '');
     const tab = ATT_TABS.some((t) => t[0] === q.get('tab')) ? q.get('tab') : 'board';
@@ -6667,11 +6892,13 @@
     if (P.mode && P.mode !== 'live') body.insertAdjacentHTML('beforebegin', `<div class="${P.mode === 'off' ? 'err-box' : 'info-box'} att-mode-box">${icon(P.mode === 'off' ? 'lock' : 'help')}<div><b>${P.mode === 'off' ? 'Attendance is switched off.' : 'Test run.'}</b> ${P.mode === 'off' ? 'Nobody can clock in.' : 'Only the testers can clock in, and only they appear on the board; their records are marked as tests and are cleared when it goes live.'}${can('attendance', 'A') ? ' <a href="#/attendance?tab=settings">Change</a> · <a href="#/attendance?tab=people&v=tester">Testers</a>' : ''}</div></div>`);
     if (P.hr_corrections) $('[data-cnt="corrections"]', el).textContent = ` ${P.hr_corrections}`;
     if (P.hr_devices) $('[data-cnt="phones"]', el).textContent = ` ${P.hr_devices}`;
+    if (P.hr_requests) $('[data-cnt="requests"]', el).textContent = ` ${P.hr_requests}`;
     const canE = can('attendance', 'E'); const canA = can('attendance', 'A');
     try {
       if (tab === 'board') await attBoard(body, q, go, canE);
       else if (tab === 'records') await attRecords(body, q, go, canE);
       else if (tab === 'corrections') await attCorrections(body, q, go, canA);
+      else if (tab === 'requests') await attRequests(body, q, go);
       else if (tab === 'phones') await attPhones(body, canE);
       else if (tab === 'sites') await attSites(body, canE);
       else if (tab === 'people') await attPeople(body, canE, canA);
@@ -6702,6 +6929,7 @@
     const pinsMissing = B.sites.filter((s) => !s.pin_set);
     body.innerHTML = `
       ${pinsMissing.length ? `<div class="warn-box">${icon('building')}<div><b>Place the map pin for ${pinsMissing.map((s) => esc(s.name)).join(', ')}.</b> Until a centre's pin is placed, clock-ins there are not checked against the area (they are recorded and marked). <a href="#/attendance?tab=sites">Centres & hours</a></div></div>` : ''}
+      ${state.attPending?.hr_requests ? `<div class="warn-box">${icon('bell')}<div><a href="#/attendance?tab=requests">${state.attPending.hr_requests} late / early request${state.attPending.hr_requests === 1 ? '' : 's'} with no HOD / PIC, waiting for HR</a></div></div>` : ''}
       ${B.pending.devices || B.pending.corrections ? `<div class="warn-box">${icon('bell')}<div>${[B.pending.devices ? `<a href="#/attendance?tab=phones">${B.pending.devices} new phone${B.pending.devices === 1 ? '' : 's'} to approve</a>` : '', B.pending.corrections ? `<a href="#/attendance?tab=corrections">${B.pending.corrections} correction${B.pending.corrections === 1 ? '' : 's'} waiting</a>` : ''].filter(Boolean).join(' · ')}</div></div>` : ''}
       <section class="kpis small att-kpis">${K.map(([l, t, ic, v]) => `<div class="kpi ${t}"><span class="kpi-ic">${icon(ic)}</span><div><span class="kpi-label">${esc(l)}</span><b class="kpi-val">${num(v)}</b><span class="kpi-note">of ${num(ppl.length)} ${B.mode === 'test' ? 'tester' + (ppl.length === 1 ? '' : 's') : 'who clock in'}</span></div></div>`).join('')}</section>
       <section class="card">
@@ -6718,7 +6946,7 @@
       const t = f.q.trim().toLowerCase();
       const rows = ppl.filter((p) => inView(p, f.st) && (!t || `${p.name} ${p.employee_id || ''}`.toLowerCase().includes(t)));
       $('#ab-rows', body).innerHTML = rows.map((p) => `<tr><td><a href="#/attendance?tab=records&p=${esc(p.person_id)}"><b>${esc(p.name)}</b></a><small class="sub">${esc([p.employee_id, p.department, p.position].filter(Boolean).join(' · '))}${p.self_on ? '' : ' · <span class="tag warn xs">not switched on</span>'}</small></td>
-        <td>${esc(p.site || '—')}</td><td class="nowrap">${esc(p.day.work_start || '')}–${esc(p.day.work_end || '')}</td><td>${attTag(p.day)} ${attLate(p.day)}${p.day.duty_open ? `<small class="sub">${esc((p.day.duty || []).slice(-1)[0]?.reason || '')} · since ${attTime((p.day.duty || []).slice(-1)[0]?.out)}${p.day.duty_overdue ? ' · <span class="tag bad xs">overdue</span>' : ''}</small>` : ''}</td>
+        <td>${esc(p.site || '—')}</td><td class="nowrap">${esc(p.day.work_start || '')}–${esc(p.day.work_end || '')}</td><td>${attTag(p.day)} ${attLate(p.day)}${p.day.late_excused ? ' <span class="tag ok xs">excused</span>' : ''}${p.day.early_min ? ` <span class="tag warn xs">left ${attHM(p.day.early_min)} early</span>` : ''}${(p.day.requests || []).some((x) => x.status === 'pending') ? ' <span class="tag xs">request waiting</span>' : ''}${p.day.at_site && p.site && p.day.at_site !== p.site ? `<small class="sub">at ${esc(p.day.at_site)}</small>` : ''}${p.day.duty_open ? `<small class="sub">${esc((p.day.duty || []).slice(-1)[0]?.reason || '')} · since ${attTime((p.day.duty || []).slice(-1)[0]?.out)}${(p.day.duty || []).slice(-1)[0]?.expected_back ? ` · back by ${attTime((p.day.duty || []).slice(-1)[0].expected_back)}` : ''}${p.day.duty_overdue ? ' · <span class="tag bad xs">overdue</span>' : ''}</small>` : ''}</td>
         <td>${attTime(p.day.first_in)}</td><td>${attTime(p.day.last_out)}</td><td class="nowrap">${attWorked(p.day)}</td>
         <td class="nowrap">${p.month_late?.count ? `${num(p.month_late.count)}× · ${attHM(p.month_late.minutes)}` : '—'}</td>
         <td>${p.day.flagged ? attFlags([...new Set((p.day.records || []).flatMap((r) => r.flags))]) : ''}</td>
@@ -6775,6 +7003,20 @@
       if (ok) { toast('Rejected'); loadAttPending(); render(); }
     }));
   }
+  async function attRequests(body, q, go) {
+    const stq = q.get('st') || 'pending';
+    const L = await API.rpc('cms_att_requests_list', { p_status: stq, p_from: q.get('from') || null, p_to: q.get('to') || null });
+    body.innerHTML = `<section class="card"><div class="toolbar"><div class="seg">${[['pending', 'Waiting'], ['approved', 'Excused'], ['rejected', 'Not excused'], ['all', 'All']].map(([k, l]) => `<button type="button" data-st="${k}" class="${stq === k ? 'on' : ''}">${esc(l)}</button>`).join('')}</div></div>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Person</th><th>Day</th><th>Request</th><th>Why</th><th>Goes to</th><th>Status</th><th></th></tr></thead><tbody>
+      ${L.map((x) => `<tr><td><b>${esc(UP(x.name))}</b><small class="sub">${esc([x.employee_id, x.department].filter(Boolean).join(' · '))}${x.is_test ? ' · <span class="tag xs">test</span>' : ''}</small></td><td class="nowrap">${dShort(x.work_date)}<small class="sub">asked ${dtShort(x.created_at)}</small></td>
+        <td>${esc(attReqTxt(x))}</td><td>${esc(x.reason)}</td><td class="small">${esc(x.approver ? UP(x.approver) : 'HR')}<small class="sub">${esc({ reports_to: 'reports to', pic: 'centre PIC', hr: 'no HOD / PIC set' }[x.approver_kind] || '')}</small></td>
+        <td>${attReqTag(x.status)}${x.decided_by_name ? `<small class="sub">${esc(x.decided_by_name)}${x.decision_note ? `: ${esc(x.decision_note)}` : ''}</small>` : ''}</td>
+        <td class="nowrap">${x.can_decide ? `<button type="button" class="btn sm primary" data-rqok="${esc(x.id)}">Approve</button> <button type="button" class="btn sm" data-rqno="${esc(x.id)}">Reject…</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">Nothing here</td></tr>'}
+      </tbody></table></div><p class="muted small">A light-red or red clock-in / clock-out, an early clock-out, or "this is wrong" on a day with no clock-in becomes a request to the person the staff member reports to, then the centre PIC, then HR (bell and email). Approved = excused (not counted as late, early or absent, and not sent to payroll); rejected = it stands.</p></section>`;
+    $$('[data-st]', body).forEach((b) => b.addEventListener('click', () => go({ st: b.dataset.st })));
+    $$('[data-rqok]', body).forEach((b) => b.addEventListener('click', async () => { if (await attReqDecide(L, b.dataset.rqok, true)) render(); }));
+    $$('[data-rqno]', body).forEach((b) => b.addEventListener('click', async () => { if (await attReqDecide(L, b.dataset.rqno, false)) render(); }));
+  }
   async function attPhones(body, canE) {
     const L = await API.rpc('cms_att_devices_list', { p_status: null });
     body.innerHTML = `<section class="card"><div class="card-head"><h3>Phones used to clock in</h3><span class="muted small">The first phone a person uses is registered automatically; a new phone waits here for approval</span></div>
@@ -6792,13 +7034,13 @@
     body.innerHTML = `<div class="att-sites">${S.sites.map((s) => `<section class="card"><div class="card-head"><h3>${icon('building')}${esc(s.name)}</h3>${s.is_active ? (s.pin_set ? '<span class="tag ok xs">Pin placed</span>' : '<span class="tag warn xs">Pin not placed yet</span>') : '<span class="tag xs">Not in use</span>'}</div>
         <p class="small">${esc(s.address || '')}</p>
         <dl class="kv"><div><dt>Departments</dt><dd>${esc((s.unit_codes || []).join(', ') || '—')}</dd></div><div><dt>Area</dt><dd>${num(s.radius_m)} m · outside: ${s.outside_policy === 'block' ? 'blocked' : 'allowed with a reason'}</dd></div>
-          <div><dt>Hours</dt><dd>${esc(s.work_start)}–${esc(s.work_end)} · break ${num(s.break_min)} min</dd></div><div><dt>Working days</dt><dd>${esc(days(s.work_days))}</dd></div><div><dt>Staff</dt><dd>${num(s.staff)}</dd></div></dl>
+          <div><dt>Hours</dt><dd>${esc(s.work_start)}–${esc(s.work_end)} · break ${num(s.break_min)} min</dd></div><div><dt>Working days</dt><dd>${esc(days(s.work_days))}</dd></div><div><dt>Staff</dt><dd>${num(s.staff)}</dd></div><div><dt>PIC</dt><dd>${esc(UP((S.people.find((p) => p.person_id === s.pic_person_id) || {}).name || '—'))}</dd></div></dl>
         ${canE ? `<div class="btn-row"><button type="button" class="btn sm primary" data-edit="${esc(s.id)}">${s.pin_set ? 'Edit…' : 'Place the pin and edit…'}</button></div>` : ''}</section>`).join('')}</div>
       ${canE ? `<div class="btn-row"><button type="button" class="btn" data-edit="">${icon('plus')}Add a site…</button></div>` : ''}
       <p class="muted small">Tip: the easiest way to place a pin is to stand inside the centre with your phone, open this page and tap <b>Use my location here</b>. People's own hours (shift workers, part-timers) are set in the People tab, or come from their employee record.</p>`;
-    $$('[data-edit]', body).forEach((b) => b.addEventListener('click', () => attSiteEdit(S.sites.find((s) => s.id === b.dataset.edit) || null)));
+    $$('[data-edit]', body).forEach((b) => b.addEventListener('click', () => attSiteEdit(S.sites.find((s) => s.id === b.dataset.edit) || null, S.people)));
   }
-  async function attSiteEdit(s) {
+  async function attSiteEdit(s, people = []) {
     const v = s ? { ...s } : { name: '', address: '', unit_codes: [], lat: 1.479995, lng: 103.659586, radius_m: 150, outside_policy: 'block', work_start: '08:00', work_end: '18:00', work_days: [1, 2, 3, 4, 5], break_min: 60, is_active: true, pin_set: false };
     let map = null; let marker = null; let circle = null;
     const ok = await modal({ title: s ? `${s.name}` : 'Add a site', ok: 'Save', wide: true,
@@ -6812,7 +7054,9 @@
           <label class="fld"><span>Start</span><input name="start" type="time" required value="${esc(v.work_start)}"></label><label class="fld"><span>End</span><input name="end" type="time" required value="${esc(v.work_end)}"></label>
           <label class="fld"><span>Break (minutes)</span><input name="brk" type="number" min="0" max="240" value="${esc(String(v.break_min))}"></label>
           <label class="fld"><span>&nbsp;</span><label class="chk"><input type="checkbox" name="active" ${v.is_active ? 'checked' : ''}> In use</label></label>
-          <div class="fld fld-2"><span>Working days</span><div class="chk-row">${ATT_WD.map(([n, l]) => `<label class="chk"><input type="checkbox" name="wd" value="${n}" ${(v.work_days || []).includes(n) ? 'checked' : ''}> ${l}</label>`).join('')}</div></div></div>`,
+          <div class="fld fld-2"><span>Working days</span><div class="chk-row">${ATT_WD.map(([n, l]) => `<label class="chk"><input type="checkbox" name="wd" value="${n}" ${(v.work_days || []).includes(n) ? 'checked' : ''}> ${l}</label>`).join('')}</div></div>
+          <label class="fld"><span>Centre PIC <small class="muted">(approves late / early requests when the staff member has no one they report to)</small></span><select name="pic"><option value="">None (HR)</option>${[...people].sort((a, b) => String(a.name).localeCompare(String(b.name))).map((p) => `<option value="${esc(p.person_id)}" ${v.pic_person_id === p.person_id ? 'selected' : ''}>${esc(UP(p.name))}${p.employee_id ? ` · ${esc(p.employee_id)}` : ''}</option>`).join('')}</select></label>
+          <label class="fld"><span>Photo proof when out on duty</span><select name="dph"><option value="" ${v.duty_photo == null ? 'selected' : ''}>As in Settings</option><option value="true" ${v.duty_photo === true ? 'selected' : ''}>Always ask</option><option value="false" ${v.duty_photo === false ? 'selected' : ''}>Never ask</option></select></label></div>`,
       onOpen: async (w) => {
         const f = $('form', w); const pos = $('#as-pos', w);
         const show = () => { pos.textContent = `${v.lat.toFixed(6)}, ${v.lng.toFixed(6)}${v.pin_set ? '' : ' · drag the pin onto the centre'}`; };
@@ -6844,7 +7088,7 @@
         if (!wd.length) throw new Error('Tick at least one working day.');
         await API.rpc('cms_att_site_save', { p_id: s?.id || null, p: { name: f.name.value, address: f.address.value, unit_codes: f.units.value.split(',').map((x) => x.trim().toUpperCase()).filter(Boolean),
           lat: v.lat, lng: v.lng, pin_set: v.pin_set, radius_m: Number(f.radius.value), outside_policy: f.policy.value, work_start: f.start.value, work_end: f.end.value,
-          work_days: wd, break_min: Number(f.brk.value || 0), is_active: f.active.checked } });
+          work_days: wd, break_min: Number(f.brk.value || 0), is_active: f.active.checked, pic_person_id: f.pic.value || '', duty_photo: f.dph.value } });
       } });
     if (map) map.remove();
     if (ok) { toast('Site saved'); render(); }
@@ -6866,7 +7110,7 @@
         <div class="seg">${V.map(([k, l]) => `<button type="button" data-v="${k}" class="${f.v === k ? 'on' : ''}">${esc(l)} <span>${ppl.filter((p) => inV(p, k)).length}</span></button>`).join('')}</div></div>
       <p class="small att-modeline">${icon('clock')}<span>Main switch: <b>${esc(modeTxt)}</b>${canA ? ' · <a href="#/attendance?tab=settings">change</a>' : ''}</span></p>
       ${canA ? `<div class="att-bulk" id="ap-bulk" hidden><b id="ap-n"></b><button type="button" class="btn sm" data-bulk="tester1">Make testers</button><button type="button" class="btn sm" data-bulk="tester0">Remove as testers</button>
-        <button type="button" class="btn sm" data-bulk="block1">Switch off</button><button type="button" class="btn sm" data-bulk="block0">Switch back on</button><button type="button" class="btn sm ghost" data-bulk="clear">Clear</button></div>` : ''}
+        <button type="button" class="btn sm" data-bulk="block1">Switch off</button><button type="button" class="btn sm" data-bulk="block0">Switch back on</button>${canE ? '<button type="button" class="btn sm" data-bulk="grant">Allow other centres…</button>' : ''}<button type="button" class="btn sm ghost" data-bulk="clear">Clear</button></div>` : ''}
       <div class="table-wrap fill"><table class="data"><thead><tr>${canA ? '<th class="chk-col"><input type="checkbox" id="ap-all-sel" aria-label="Select all shown"></th>' : ''}<th>Name</th><th>Centre</th><th>Hours</th><th>Days</th><th>Clocks in</th><th>Switch</th><th>Ready</th><th></th></tr></thead><tbody id="ap-rows"></tbody></table></div>
       <p class="muted small">Switch: <b>Tester</b> = can clock in during a test run (anyone, including admins and directors); <b>Switched off</b> = left out even when attendance is live. Hours come from (in order): the person's own hours set here, their employee record, or their centre. Directors do not clock in (Settings) but can test the buttons. Ready = My Attendance switched on, CMS login, notice agreed, phone registered.</p></section>`;
     const shown = () => { const t = f.q.trim().toLowerCase(); return ppl.filter((p) => inV(p, f.v) && (!t || `${p.name} ${p.employee_id || ''}`.toLowerCase().includes(t))); };
@@ -6879,7 +7123,7 @@
         <td class="nowrap">${esc(p.plan.work_start || '')}–${esc(p.plan.work_end || '')}<small class="sub">${esc(p.plan.hours_from === 'person' ? 'set here' : p.plan.hours_from === 'employee record' ? 'employee record' : 'centre')}</small></td>
         <td class="small">${esc(ATT_WD.filter(([n]) => (p.plan.work_days || []).includes(n)).map(([, l]) => l).join(' '))}</td>
         <td>${p.plan.required ? '<span class="tag ok xs">Yes</span>' : `<span class="tag xs">No${p.director && !p.override ? ' (director)' : ''}</span>`}</td>
-        <td>${[p.tester ? '<span class="tag info xs">Tester</span>' : '', p.blocked ? '<span class="tag bad xs">Switched off</span>' : '', p.active ? '<span class="tag ok xs">Can clock in now</span>' : ''].filter(Boolean).join(' ') || '<span class="muted small">—</span>'}</td>
+        <td>${[p.tester ? '<span class="tag info xs">Tester</span>' : '', p.blocked ? '<span class="tag bad xs">Switched off</span>' : '', p.active ? '<span class="tag ok xs">Can clock in now</span>' : ''].filter(Boolean).join(' ') || '<span class="muted small">—</span>'}${attCentresTxt(p).length ? `<small class="sub">${esc(attCentresTxt(p).join(' · '))}</small>` : ''}</td>
         <td class="small">${p.plan.required ? [p.self_on ? '' : 'not switched on', p.linked ? '' : 'no login', p.consent ? '' : 'notice', p.phones ? '' : 'no phone'].filter(Boolean).map((x) => `<span class="tag warn xs">${x}</span>`).join(' ') || '<span class="tag ok xs">Ready</span>' : ''}</td>
         <td>${canE ? `<button type="button" class="btn sm ghost" data-ed="${esc(p.person_id)}">Edit…</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="${canA ? 9 : 8}" class="muted">Nobody</td></tr>`;
       $$('[data-ed]', body).forEach((b) => b.addEventListener('click', () => attPersonEdit(ppl.find((p) => p.person_id === b.dataset.ed), S.sites, canA)));
@@ -6890,6 +7134,7 @@
     $('#ap-all-sel', body)?.addEventListener('change', (e) => { shown().forEach((p) => (e.target.checked ? sel.add(p.person_id) : sel.delete(p.person_id))); draw(); });
     $$('[data-bulk]', body).forEach((b) => b.addEventListener('click', async () => {
       const k = b.dataset.bulk; if (k === 'clear') { sel.clear(); draw(); return; }
+      if (k === 'grant') { await attGrant(ppl.filter((p) => sel.has(p.person_id)), S.sites); return; }
       const arg = { tester1: { p_tester: true }, tester0: { p_tester: false }, block1: { p_blocked: true }, block0: { p_blocked: false } }[k];
       const label = { tester1: 'Make testers', tester0: 'Remove as testers', block1: 'Switch off', block0: 'Switch back on' }[k];
       const names = ppl.filter((p) => sel.has(p.person_id)).map((p) => p.name);
@@ -6908,6 +7153,28 @@
       if (ok) { toast(`Switched on: attendance ${res.attendance}, leave ${res.leave}${S.mode !== 'live' ? '. They can clock in once attendance is live.' : ''}`); render(); }
     });
   }
+  // B1: allow people to clock in at other centres (any centre, or the ones ticked), with a reason and an optional period
+  async function attGrant(people, sites) {
+    const today = new Date(Date.now() + 8 * 36e5).toISOString().slice(0, 10);
+    let res = null;
+    const ok = await modal({ title: `Allow other centres · ${people.length === 1 ? UP(people[0].name) : `${people.length} people`}`, ok: 'Allow',
+      body: `${people.length > 1 ? `<p class="small">${esc(people.slice(0, 12).map((p) => UP(p.name)).join(', '))}${people.length > 12 ? ` and ${people.length - 12} more` : ''}</p>` : ''}
+        <div class="fld"><span>Centres</span><label class="chk"><input type="checkbox" name="any"> Any centre</label><div class="chk-row" data-sites>${sites.filter((x) => x.is_active).map((x) => `<label class="chk"><input type="checkbox" name="site" value="${esc(x.id)}"> ${esc(x.name)}</label>`).join('')}</div></div>
+        <div class="grid-2 tight"><label class="fld"><span>From</span><input name="from" type="date" required value="${today}"></label><label class="fld"><span>Until <small class="muted">(empty = until removed)</small></span><input name="to" type="date"></label>
+        <label class="fld fld-2"><span>Reason</span><input name="reason" required maxlength="300" placeholder="e.g. covering HQ during the school holidays, relief teacher"></label></div>
+        <p class="muted small">They still give a reason each time they clock in at another centre (admins and directors do not). The bell and the HR board show where they clocked in.</p>`,
+      onOpen: (w) => { const f = $('form', w); f.any.addEventListener('change', () => { $('[data-sites]', w).style.opacity = f.any.checked ? 0.4 : 1; $$('input[name=site]', w).forEach((c) => { c.disabled = f.any.checked; }); }); f.reason.focus(); },
+      onOk: async (f) => {
+        const ids = $$('input[name=site]:checked', f).map((c) => c.value);
+        if (!f.any.checked && !ids.length) throw new Error('Tick "Any centre" or at least one centre.');
+        if (!f.reason.value.trim()) throw new Error('Give the reason.');
+        if (f.to.value && f.to.value < f.from.value) throw new Error('"Until" is before "From".');
+        res = await API.rpc('cms_att_centre_grant', { p_people: people.map((p) => p.person_id), p_sites: f.any.checked ? null : ids, p_from: f.from.value, p_to: f.to.value || null, p_reason: f.reason.value.trim() });
+      } });
+    if (ok) { toast(`Allowed for ${res?.granted ?? people.length}`); render(); }
+    return ok;
+  }
+  const attCentresTxt = (p) => [p.exempt ? 'Any centre (admin / director)' : p.any_by_role ? 'Any centre (role permission)' : '', ...(p.grants || []).filter((g) => !g.to || g.to >= new Date(Date.now() + 8 * 36e5).toISOString().slice(0, 10)).map((g) => `${g.any ? 'Any centre' : g.sites.join(', ')}${g.to ? ` until ${dShort(g.to)}` : ''}`)].filter(Boolean);
   async function attPersonEdit(p, sites, canA) {
     const o = p.override || {};
     const ok = await modal({ title: `Attendance · ${p.name}`, ok: 'Save',
@@ -6919,11 +7186,23 @@
         <div class="fld fld-2"><span>Own working days (leave all unticked to use the centre's)</span><div class="chk-row">${ATT_WD.map(([n, l]) => `<label class="chk"><input type="checkbox" name="wd" value="${n}" ${(o.work_days || []).includes(n) ? 'checked' : ''}> ${l}</label>`).join('')}</div></div>
         <label class="fld"><span>Own break (minutes)</span><input name="brk" type="number" min="0" max="240" value="${o.break_min != null ? esc(String(o.break_min)) : ''}" placeholder="centre: ${esc(String(p.plan.break_min ?? 60))}"></label>
         <label class="fld"><span>Note</span><input name="note" maxlength="300" value="${esc(o.note || '')}" placeholder="e.g. part-time afternoons, shift roster"></label></div>
-        <p class="muted small">Now: ${esc(p.plan.work_start || '')}–${esc(p.plan.work_end || '')} (${esc(p.plan.hours_from)}), break ${esc(String(p.plan.break_min ?? 60))} min. Leave the times or the break empty to use the employee record or the centre.</p>`,
+        <label class="fld fld-2"><span>Photo proof when out on duty</span><select name="dph"><option value="" ${o.duty_photo == null ? 'selected' : ''}>As the centre / Settings</option><option value="true" ${o.duty_photo === true ? 'selected' : ''}>Always ask</option><option value="false" ${o.duty_photo === false ? 'selected' : ''}>Never ask</option></select></label>
+        <p class="muted small">Now: ${esc(p.plan.work_start || '')}–${esc(p.plan.work_end || '')} (${esc(p.plan.hours_from)}), break ${esc(String(p.plan.break_min ?? 60))} min. Leave the times or the break empty to use the employee record or the centre.</p>
+        <div class="att-grants"><b>Other centres</b>${p.exempt ? '<p class="small">Any centre, no reason asked (admin / director).</p>' : p.any_by_role ? '<p class="small">Any centre, by the role permission "Clock in at any centre".</p>' : ''}
+          ${(p.grants || []).map((g) => `<div class="me-item"><div><b>${esc(g.any ? 'Any centre' : g.sites.join(', '))}</b><small class="sub">${dShort(g.from)}${g.to ? ` – ${dShort(g.to)}` : ' onwards'} · ${esc(g.reason)} · ${esc(g.by || '')}</small></div><button type="button" class="btn sm ghost" data-grev="${esc(g.id)}">Remove…</button></div>`).join('') || (p.exempt || p.any_by_role ? '' : '<p class="muted small">Only their own centre.</p>')}
+          <button type="button" class="btn sm" data-gadd>${icon('plus')}Allow other centres…</button></div>`,
+      onOpen: (w, close) => {
+        $('[data-gadd]', w).addEventListener('click', async () => { close(null); await attGrant([p], sites); });
+        $$('[data-grev]', w).forEach((b) => b.addEventListener('click', async () => {
+          const r = await modal({ title: 'Remove this permission', ok: 'Remove', danger: true, body: '<label class="fld"><span>Reason</span><input name="reason" required maxlength="300"></label>',
+            onOk: async (f) => { if (!f.reason.value.trim()) throw new Error('Give the reason.'); await API.rpc('cms_att_centre_revoke', { p_id: b.dataset.grev, p_reason: f.reason.value.trim() }); } });
+          if (r) { close(null); toast('Removed'); render(); }
+        }));
+      },
       onOk: async (f) => {
         if ((f.start.value && !f.end.value) || (!f.start.value && f.end.value)) throw new Error('Give both the start and the end time, or neither.');
         await API.rpc('cms_att_person_save', { p_person: p.person_id, p: { required: f.req.checked, site_id: f.site.value || null, work_start: f.start.value || null, work_end: f.end.value || null,
-          work_days: $$('input[name=wd]:checked', f).map((x) => Number(x.value)), break_min: f.brk.value === '' ? null : Number(f.brk.value), note: f.note.value } });
+          work_days: $$('input[name=wd]:checked', f).map((x) => Number(x.value)), break_min: f.brk.value === '' ? null : Number(f.brk.value), note: f.note.value, duty_photo: f.dph.value } });
         if (canA && (f.tester.checked !== !!p.tester || f.blocked.checked !== !!p.blocked)) {
           await API.rpc('cms_att_access_set', { p_people: [p.person_id], p_tester: f.tester.checked !== !!p.tester ? f.tester.checked : null, p_blocked: f.blocked.checked !== !!p.blocked ? f.blocked.checked : null });
         }
@@ -6947,6 +7226,23 @@
         <label class="fld fld-2"><span>&nbsp;</span><label class="chk"><input type="checkbox" name="lw" ${s.late_warning_daily !== false ? 'checked' : ''}> Warn staff every day they are late, with the month's total lateness</label></label>
         <label class="fld"><span>Take the fixed break off when the day is at least (minutes)</span><input name="brka" type="number" min="0" max="900" value="${esc(String(s.break_after_min ?? 300))}"></label>
         <label class="fld"><span>Mark an outing on duty as overdue after (minutes)</span><input name="dov" type="number" min="15" max="600" value="${esc(String(s.duty_overdue_min ?? 120))}"></label>
+        <h4 class="fld-2">Button colours and requests</h4>
+        <p class="fld-2 small muted">Clock in: green, light red when late up to the "very late" minutes below, red after that or once the end time has passed. Clock out: green, light red after the end (plus the minutes here) up to the "very late" minutes, red after that. A light-red or red tap, or an early clock-out, asks why and goes to the person the staff member reports to, then the centre PIC, then HR (bell and email). Admins and directors can clock in at any centre without a reason; give others the "Clock in at any centre" permission (per role) or allow them one by one in the People tab.</p>
+        <label class="fld"><span>Clock-out turns light red this many minutes after the end</span><input name="ogr" type="number" min="0" max="120" value="${esc(String(s.out_grace_min ?? 0))}"></label>
+        <h4 class="fld-2">Going out on duty</h4>
+        <label class="fld fld-2"><span>&nbsp;</span><label class="chk"><input type="checkbox" name="dgps" ${s.duty_gps_required !== false ? 'checked' : ''}> Log the location (GPS) when going out, at each "Tag my location" and when back (with no location, staff must say why)</label></label>
+        <label class="fld"><span>Remind / mark overdue this many minutes after "Back by"</span><input name="dbg" type="number" min="0" max="240" value="${esc(String(s.duty_back_grace_min ?? 15))}"></label>
+        <label class="fld"><span>&nbsp;</span><label class="chk"><input type="checkbox" name="mil" ${s.duty_mileage_prompt === true ? 'checked' : ''}> After "I'm back", offer the Mileage Claim (date and purpose filled in)</label></label>
+        <label class="fld fld-2"><span>&nbsp;</span><label class="chk"><input type="checkbox" name="rcp" ${s.duty_receipt_prompt === true ? 'checked' : ''}> After a purchase outing, offer the Staff Claim for the receipt (date and item filled in)</label></label>
+        <h4 class="fld-2">Photo proof <small class="muted">(a signboard or landmark; no selfie)</small></h4>
+        <label class="fld fld-2"><span>&nbsp;</span><label class="chk"><input type="checkbox" name="dph" ${s.duty_photo?.on === true ? 'checked' : ''}> Ask for a photo when out on duty</label>
+          <span class="chk-row"><label class="chk"><input type="checkbox" name="dph_tag" ${s.duty_photo?.tag !== false ? 'checked' : ''}> at each tag</label><label class="chk"><input type="checkbox" name="dph_out" ${s.duty_photo?.out === true ? 'checked' : ''}> when going out</label><label class="chk"><input type="checkbox" name="dph_back" ${s.duty_photo?.back === true ? 'checked' : ''}> when back</label></span>
+          <small class="muted">A centre or a person can be set differently (Centres & hours, People).</small></label>
+        <label class="fld"><span>&nbsp;</span><label class="chk"><input type="checkbox" name="cpo" ${s.clockin_photo_outside === true ? 'checked' : ''}> Ask for a photo when clocking in outside the area or at another centre</label></label>
+        <label class="fld"><span>Keep photos for (days, then removed by themselves)</span><input name="pkd" type="number" min="7" max="730" value="${esc(String(s.photo_keep_days ?? 90))}"></label>
+        <h4 class="fld-2">No internet</h4>
+        <label class="fld"><span>&nbsp;</span><label class="chk"><input type="checkbox" name="ofq" ${s.offline_queue !== false ? 'checked' : ''}> Save a clock-in on the phone when there is no internet, and send it later</label></label>
+        <label class="fld"><span>Accept a saved clock-in up to (minutes old)</span><input name="ofm" type="number" min="5" max="1440" value="${esc(String(s.offline_max_min ?? 120))}"></label>
         <h4 class="fld-2">Reminders <small class="muted">(sent once phone notifications are added)</small></h4>
         <label class="fld"><span>Remind to clock in, minutes before the start</span><input name="rs" type="number" min="0" max="120" value="${esc(String(s.reminder_before_start_min ?? 5))}"></label>
         <label class="fld"><span>Remind to clock out, minutes before the end</span><input name="re" type="number" min="0" max="120" value="${esc(String(s.reminder_before_end_min ?? 5))}"></label>
@@ -7006,6 +7302,9 @@
           pay_lateness_deduct: f.pld.checked, ot_check_tolerance_min: Number(f.otl.value || 0), ot_unclaimed_min: Number(f.otu.value || 60),
           streak_milestones: [...new Set(f.stk.value.split(/[^0-9]+/).map(Number).filter((x) => x > 0))].sort((a, b) => a - b),
           messages: $$('[data-msg]', f).reduce((o, t) => { const v = t.value.trim(); if (v) { o[t.dataset.msg] = o[t.dataset.msg] || {}; o[t.dataset.msg][t.dataset.l] = v; } return o; }, {}),
+          out_grace_min: Number(f.ogr.value || 0), duty_gps_required: f.dgps.checked, duty_back_grace_min: Number(f.dbg.value || 0), duty_mileage_prompt: f.mil.checked, duty_receipt_prompt: f.rcp.checked,
+          duty_photo: { on: f.dph.checked, tag: f.dph_tag.checked, out: f.dph_out.checked, back: f.dph_back.checked }, clockin_photo_outside: f.cpo.checked, photo_keep_days: Number(f.pkd.value || 90),
+          offline_queue: f.ofq.checked, offline_max_min: Number(f.ofm.value || 120),
           late_warning_daily: f.lw.checked, break_after_min: Number(f.brka.value || 0), duty_overdue_min: Number(f.dov.value || 120), reminder_before_start_min: Number(f.rs.value || 0), reminder_before_end_min: Number(f.re.value || 0), duty_reasons: dr } });
         toast('Settings saved');
       } catch (x) { toast(x.message, 'err'); }
@@ -7013,11 +7312,15 @@
   }
   async function loadAttPending() {
     try { state.attPending = await API.rpc('cms_att_pending'); drawBell(); } catch (e) { /* reminders only */ }
+    if (attQueue().length) attFlush();
   }
   function attTasks() {
     const x = state.attPending; const t = []; if (!x) return t;
     if (x.my_duty_overdue) t.push({ ic: 'bell', tone: 'orange', title: 'You are still out on duty', sub: 'Tap I\'m back in My Attendance when you return', href: '#/me/attendance' });
     if (x.my_late_today > 0) t.push({ ic: 'clock', tone: 'orange', title: `Late ${attHM(x.my_late_today)} today`, sub: `This month: ${num(x.my_month_late?.count || 0)} time${x.my_month_late?.count === 1 ? '' : 's'}, ${attHM(x.my_month_late?.minutes)} in total`, href: '#/me/attendance' });
+    if (x.my_absences) t.push({ ic: 'bell', tone: 'orange', title: `No clock-in on ${num(x.my_absences)} working day${x.my_absences === 1 ? '' : 's'}`, sub: 'Taken as annual leave if you have balance, otherwise unpaid leave. Say if this is wrong.', href: '#/me/attendance' });
+    if (x.req_to_approve) t.push({ ic: 'clock', tone: 'violet', title: `${num(x.req_to_approve)} late / early request${x.req_to_approve === 1 ? '' : 's'} to approve`, sub: 'My Attendance', href: '#/me/attendance' });
+    if (x.hr_requests && can('attendance', 'A')) t.push({ ic: 'clock', tone: 'orange', title: `${num(x.hr_requests)} late / early request${x.hr_requests === 1 ? '' : 's'} waiting for HR`, sub: 'No HOD / PIC set for them', href: '#/attendance?tab=requests' });
     if (x.to_approve) t.push({ ic: 'clock', tone: 'violet', title: `${num(x.to_approve)} attendance correction${x.to_approve === 1 ? '' : 's'} to approve`, sub: 'My Attendance', href: '#/me/attendance' });
     if (x.hr_corrections && can('attendance', 'A')) t.push({ ic: 'clock', tone: 'orange', title: `${num(x.hr_corrections)} attendance correction${x.hr_corrections === 1 ? '' : 's'} waiting`, sub: 'Attendance', href: '#/attendance?tab=corrections' });
     if (x.hr_devices && can('attendance', 'E')) t.push({ ic: 'phone', tone: 'orange', title: `${num(x.hr_devices)} new phone${x.hr_devices === 1 ? '' : 's'} to approve`, sub: 'Attendance', href: '#/attendance?tab=phones' });

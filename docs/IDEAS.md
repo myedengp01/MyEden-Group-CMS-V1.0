@@ -16,7 +16,7 @@ into that release and this entry is updated with the version and how it was impl
 | PRI-009 | 2026-10-22 | HR letters: when a letter is chosen for a person, show that person's facts for that letter type beside the draft (e.g. confirmation / increment: start date, probation end / confirmation due, extensions; resignation: notice period, last day, leave balance) | **Built in v2026.10.22-14:45** |
 | PRI-010 | 2026-10-22 | Switch-over rule: forms, MyPayroll and the CMS run side by side on the same data until confirmed stable; only then are staff redirected to the CMS for all transactions; MEG-EAF V2 applicant and HR system move into the CMS in a later phase | Step B built in v2026.10.22-15:05 (banner + Sync Check); switch-over waits for CLC |
 | PRI-011 | 2026-10-22 | One page per employee with everything about them: personal details, passport-size photo from the MEG-EAF application, IC (front / back) photos, passport, and all other details | **Built in v2026.10.25-23:20** |
-| PRI-012 | 2026-10-29 | Attendance app in the CMS: staff clock in / out on the phone with geo location (centre geofence), attendance records feed payroll (overtime, part-time hours, unpaid absence, allowances) | Decided 2026-12-23; **phase A1 built in v2026.12.23-22:35**, **A2a built in v2026.12.24-15:30**, main switch, dashboard card, **A3 built in v2026.12.27-13:30**; A2b–A2d to do |
+| PRI-012 | 2026-10-29 | Attendance app in the CMS: staff clock in / out on the phone with geo location (centre geofence), attendance records feed payroll (overtime, part-time hours, unpaid absence, allowances) | Decided 2026-12-23; **phase A1 built in v2026.12.23-22:35**, **A2a built in v2026.12.24-15:30**, main switch, dashboard card, **A3 built in v2026.12.27-13:30**, **B built in v2026.12.29-12:15**; A2b–A2d to do |
 | PRI-013 | 2026-11-02 | Pay calculation methods recorded (daily / calendar-day / hourly rates, unpaid leave, overtime, rest day, public holiday, AL payout and buy-back, notice in lieu, leave entitlements, statutory) with 8 open points to decide; idea: a "How pay is worked out" page in the CMS | Recorded — waiting for CLC's decisions on the open points |
 | PRI-014 | 2026-11-03 | Sick leave (EA s.60F): the upgraded quantum (14 → 18 → 22; part time 10 → 13 → 15 from 2027) applies to the whole calendar year in which the 2-year or 5-year service mark is crossed, from 1 January; no proration in the year of joining | **Built in v2026.11.03-17:55** |
 | PRI-020 | 2026-11-07 | Retire the form apps' own sign-in together: once every form (SCF, OTCF, MTCF, PRFAF, TEC) is made in the CMS and stable, all form apps at once get the CMS notice / redirect and become read-only (F3) | Recorded; waits until all forms are stable in the CMS |
@@ -379,6 +379,22 @@ handbook and printed manuals, name tags, anything else HR/Admin adds (item types
 ### A3 payroll link — built in v2026.12.27-13:30
 - CLC 27 Dec 2026: lateness built as unpaid hours but switched off until the handbook / LOEC clause; absent working days proposed as unpaid leave, HR ticks; overtime only from approved OTCF claims, with the system checking them against the attendance records and flagging any inconsistency (time claimed not tallying with OTCF, no clock in/out records, plus other checks suggested: claimed more than the clock-out allows, marked clock records, long stays / off-day work with no claim); part-time hours from attendance, HR confirms.
 - Attendance › To payroll (preview, tick, post); payroll month checks; posting only when Live and the month is open; re-posting replaces earlier attendance lines.
+
+### B — other centres, button colours, requests, absences, going out on duty — built in v2026.12.29-12:15
+- CLC 29 Dec 2026 decisions: 1 admins / directors clock in at any centre by default; HR and others by permission, **both** per role (special permission
+  *Clock in at any centre*, `attendance.anycentre`) and per person (People › Allow other centres…, with a reason and an optional period); 2 staff give a reason
+  at each clock-in at another centre, admins / directors **skip** it; 3 colours — clock in green, light red when late up to 30 min, red after that or once the
+  end time passes; clock out green, light red up to 30 min after the end, red after; a light-red / red tap **and an early clock-out** ask why and become a
+  request to the HOD / PIC (reporting line → centre PIC → HR), **bell + email**; approved = excused, rejected = it stands; 4 reset at midnight; 5 connected to
+  leave: half-day leave moves the start / end, pending leave is not absence, hourly leave reduces lateness, closures via leave records; a working day with no
+  clock-in and no leave is tagged (nightly) as **AL if there is balance, else UPL**, HR confirms in To payroll, staff are told and can say it is wrong
+  ("keep as I describe"); 6 bell + email; 7 going out on duty: GPS log at out / back and a **Tag my location** button (default on), camera photo proof of a
+  signboard / landmark (no selfie; default off; when on, required at each tag, not at out / back), photos kept **90 days** (settable).
+- Ideas built with it: mileage-claim prompt after "I'm back" (MTCF prefilled, **off**); receipt prompt after a purchase outing (SCF prefilled, **off**);
+  expected return time "Back by" with **15 min** grace; photo when clocking in outside the area / at another centre (**off**); offline saving on the phone
+  (sent later, accepted up to 120 min); team outings view (*Out on duty now*, special permission `attendance.team_outings`).
+- Emails: edge function `att-notify` (request → approver or HR; decided → staff; nightly → absence notices and old photos removed). pg_cron jobs
+  `cms-att-absences` (00:10 Malaysia, tags yesterday) and `cms-att-nightly` (00:25, calls `att-notify`). Migrations `20261229_cms_attendance_b1/b2/b3.sql`.
 
 ### Still to do
 - **A2b** QR (rotating code on a centre screen, centre-only account, refused vs grace-with-reason per centre) + optional kiosk (name + PIN + photo kept 30 days).
