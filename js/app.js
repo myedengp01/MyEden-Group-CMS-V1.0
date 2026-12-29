@@ -6511,7 +6511,7 @@
   async function attOutings(box) {
     box.innerHTML = `<div class="card-head"><h3>${icon('users')}Out on duty now</h3></div>${loading()}`;
     try {
-      const L = await API.rpc('cms_att_outings');
+      const L = (await API.rpc('cms_att_outings')) || [];
       box.innerHTML = `<div class="card-head"><h3>${icon('users')}Out on duty now</h3><span class="muted small">${L.length} ${L.length === 1 ? 'person' : 'people'}</span></div>
         ${L.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Name</th><th>Where to</th><th>Since</th><th>Back by</th><th>Last place</th></tr></thead><tbody>
         ${L.map((o) => { const mins = o.since ? Math.round((Date.now() - new Date(o.since)) / 60000) : 0;
@@ -7005,7 +7005,7 @@
   }
   async function attRequests(body, q, go) {
     const stq = q.get('st') || 'pending';
-    const L = await API.rpc('cms_att_requests_list', { p_status: stq, p_from: q.get('from') || null, p_to: q.get('to') || null });
+    const L = (await API.rpc('cms_att_requests_list', { p_status: stq, p_from: q.get('from') || null, p_to: q.get('to') || null })) || [];
     body.innerHTML = `<section class="card"><div class="toolbar"><div class="seg">${[['pending', 'Waiting'], ['approved', 'Excused'], ['rejected', 'Not excused'], ['all', 'All']].map(([k, l]) => `<button type="button" data-st="${k}" class="${stq === k ? 'on' : ''}">${esc(l)}</button>`).join('')}</div></div>
       <div class="table-wrap"><table class="data"><thead><tr><th>Person</th><th>Day</th><th>Request</th><th>Why</th><th>Goes to</th><th>Status</th><th></th></tr></thead><tbody>
       ${L.map((x) => `<tr><td><b>${esc(UP(x.name))}</b><small class="sub">${esc([x.employee_id, x.department].filter(Boolean).join(' · '))}${x.is_test ? ' · <span class="tag xs">test</span>' : ''}</small></td><td class="nowrap">${dShort(x.work_date)}<small class="sub">asked ${dtShort(x.created_at)}</small></td>
