@@ -16,7 +16,7 @@ into that release and this entry is updated with the version and how it was impl
 | PRI-009 | 2026-10-22 | HR letters: when a letter is chosen for a person, show that person's facts for that letter type beside the draft (e.g. confirmation / increment: start date, probation end / confirmation due, extensions; resignation: notice period, last day, leave balance) | **Built in v2026.10.22-14:45** |
 | PRI-010 | 2026-10-22 | Switch-over rule: forms, MyPayroll and the CMS run side by side on the same data until confirmed stable; only then are staff redirected to the CMS for all transactions; MEG-EAF V2 applicant and HR system move into the CMS in a later phase | Step B built in v2026.10.22-15:05 (banner + Sync Check); switch-over waits for CLC |
 | PRI-011 | 2026-10-22 | One page per employee with everything about them: personal details, passport-size photo from the MEG-EAF application, IC (front / back) photos, passport, and all other details | **Built in v2026.10.25-23:20** |
-| PRI-012 | 2026-10-29 | Attendance app in the CMS: staff clock in / out on the phone with geo location (centre geofence), attendance records feed payroll (overtime, part-time hours, unpaid absence, allowances) | Decided 2026-12-23; **phase A1 built in v2026.12.23-22:35**, **A2a built in v2026.12.24-15:30**, main switch, dashboard card, **A3 built in v2026.12.27-13:30**, **B built in v2026.12.29-12:15**; A2b–A2d to do |
+| PRI-012 | 2026-10-29 | Attendance app in the CMS: staff clock in / out on the phone with geo location (centre geofence), attendance records feed payroll (overtime, part-time hours, unpaid absence, allowances) | Decided 2026-12-23; **phase A1 built in v2026.12.23-22:35**, **A2a built in v2026.12.24-15:30**, main switch, dashboard card, **A3 built in v2026.12.27-13:30**, **B built in v2026.12.29-12:15**, **C1 alarms built in v2026.12.29-13:58**; A2b–A2d to do |
 | PRI-013 | 2026-11-02 | Pay calculation methods recorded (daily / calendar-day / hourly rates, unpaid leave, overtime, rest day, public holiday, AL payout and buy-back, notice in lieu, leave entitlements, statutory) with 8 open points to decide; idea: a "How pay is worked out" page in the CMS | Recorded — waiting for CLC's decisions on the open points |
 | PRI-014 | 2026-11-03 | Sick leave (EA s.60F): the upgraded quantum (14 → 18 → 22; part time 10 → 13 → 15 from 2027) applies to the whole calendar year in which the 2-year or 5-year service mark is crossed, from 1 January; no proration in the year of joining | **Built in v2026.11.03-17:55** |
 | PRI-020 | 2026-11-07 | Retire the form apps' own sign-in together: once every form (SCF, OTCF, MTCF, PRFAF, TEC) is made in the CMS and stable, all form apps at once get the CMS notice / redirect and become read-only (F3) | Recorded; waits until all forms are stable in the CMS |
@@ -396,9 +396,18 @@ handbook and printed manuals, name tags, anything else HR/Admin adds (item types
 - Emails: edge function `att-notify` (request → approver or HR; decided → staff; nightly → absence notices and old photos removed). pg_cron jobs
   `cms-att-absences` (00:10 Malaysia, tags yesterday) and `cms-att-nightly` (00:25, calls `att-notify`). Migrations `20261229_cms_attendance_b1/b2/b3.sql`.
 
+### C1 — alarm clock and reminders — built in v2026.12.29-13:58
+- CLC 29 Dec 2026: an alarm clock with snooze and vibrate that each person sets for themselves, off by default; the system alarm becomes a reminder only
+  if the staff member has not clocked in / out yet, with the current default (5 min before the start / end). Choices: notifications when the CMS is
+  closed + a full alarm when open (accepting web-app limits: iPhone has no vibration or buttons and needs the CMS on the Home Screen); snooze 5 min × 3;
+  up to 5 alarms per person (time, days default working days, label, vibrate, snooze; skipped on leave and holidays); no second reminder after the start / end.
+- Built: `att-push` edge function (web push, VAPID keys made by the function), pg_cron `cms-att-push` every minute, Snooze / Dismiss from the notification
+  with a one-time token, in-app ringing (beeps + vibration), local ringing for phones without notifications, personal reminder switch, HR switch and
+  snooze defaults. Migration `20261229_cms_attendance_c1_alarms.sql`.
+
 ### Still to do
 - **A2b** QR (rotating code on a centre screen, centre-only account, refused vs grace-with-reason per centre) + optional kiosk (name + PIN + photo kept 30 days).
-- **A2c** phone reminders (web push; iPhone needs the app on the home screen) and the daily lateness notification.
+- **A2c** phone reminders — done in C1 (clock in / out reminders and own alarms); still to do: the daily lateness notification.
 - **A2d** monthly timesheet (reporting-line review, HR lock) and import of the current attendance app's Excel export.
 
 ## PRI-013 · Pay calculation methods and open points — recorded 2026-11-02

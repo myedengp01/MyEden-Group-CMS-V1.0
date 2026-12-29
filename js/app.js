@@ -6529,6 +6529,161 @@
       modal({ title: 'Photo proof', ok: null, cancel: 'Close', body: `<img src="${esc(u)}" alt="Photo proof" class="att-photo-big">` });
     }));
   }
+  // ================================================================ PRI-012 C1 · alarm clock and reminders (v2026.12.29)
+  // CLC 29 Dec 2026: each person can set up to 5 own alarms (off until they add one) with snooze (5 min × 3) and vibrate; the system reminder
+  // (5 min before the start / end) only when not clocked in / out yet. Phone notifications when the CMS is closed; a ringing alarm inside the CMS when it is open.
+  const ATT_WD_SHORT = { 1: 'Mon', 2: 'Tue', 3: 'Wed', 4: 'Thu', 5: 'Fri', 6: 'Sat', 7: 'Sun' };
+  const attDaysTxt = (days) => (!days ? 'My working days' : days.length === 7 ? 'Every day' : days.join() === '1,2,3,4,5' ? 'Mon–Fri' : days.join() === '6,7' ? 'Weekends' : days.map((d) => ATT_WD_SHORT[d]).join(' '));
+  const attPushOK = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const attIsIOS = () => /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const attStandalone = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+  const attB64 = (s) => { const p = '='.repeat((4 - (s.length % 4)) % 4); const r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); };
+  async function attPushSub() {
+    if (!attPushOK()) return null;
+    try { const reg = await navigator.serviceWorker.getRegistration(); return reg ? await reg.pushManager.getSubscription() : null; } catch (e) { return null; }
+  }
+  async function attPushOn() {
+    if (!attPushOK()) throw new Error(attIsIOS() && !attStandalone() ? 'On iPhone, first add the CMS to the Home Screen (Share › Add to Home Screen), open it from there, then turn notifications on.' : 'This browser cannot show notifications. Use Chrome on Android, or the CMS added to the Home Screen on iPhone.');
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') throw new Error('Notifications are blocked for the CMS. Allow them in the browser or phone settings (Notifications › MyEden CMS), then try again.');
+    const reg = (await navigator.serviceWorker.getRegistration()) || (await navigator.serviceWorker.register('sw.js'));
+    await navigator.serviceWorker.ready;
+    const { data, error } = await API.sb().functions.invoke('att-push', { body: { event: 'key' } });
+    if (error || !data?.key) throw new Error('The notification key could not be loaded. Check the internet and try again.');
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: attB64(data.key) });
+    const j = sub.toJSON();
+    await API.rpc('cms_att_push_save', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_device: attDevice(), p_label: attDeviceLabel() });
+    return sub;
+  }
+  async function attPushOff() {
+    const sub = await attPushSub();
+    if (sub) { const ep = sub.endpoint; try { await sub.unsubscribe(); } catch (e) { /* already gone */ } await API.rpc('cms_att_push_remove', { p_id: null, p_endpoint: ep }); }
+  }
+  // the ringing alarm inside the CMS: sound (beeps), vibration, Snooze / Clock in / Dismiss; stops by itself after 2 minutes
+  let attRinging = null;
+  function attRing(a) {
+    if (attRinging) attRinging.stop(true);
+    const isRem = a.kind === 'remind_in' || a.kind === 'remind_out';
+    const w = document.createElement('div'); w.className = 'att-ring'; w.setAttribute('role', 'alertdialog'); w.setAttribute('aria-label', a.title || 'Alarm');
+    w.innerHTML = `<div class="att-ring-box"><span class="att-ring-bell">⏰</span><b class="att-ring-time">${esc(fmtTime(new Date()))}</b><h3>${esc(a.title || 'Alarm')}</h3><p>${esc(a.body || '')}</p>
+      <div class="att-ring-btns">${a.can_snooze ? '<button type="button" class="btn lg" data-r="snooze">😴 Snooze</button>' : ''}
+      ${isRem ? `<button type="button" class="btn lg primary" data-r="open">${a.kind === 'remind_in' ? 'Clock in' : 'Clock out'}</button>` : ''}
+      <button type="button" class="btn lg ${isRem ? '' : 'primary'}" data-r="dismiss">${isRem ? 'Later' : 'Stop'}</button></div></div>`;
+    document.body.appendChild(w);
+    let ctx = null; let beat = null; let vib = null;
+    try {
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const beep = () => { [0, 0.25, 0.5].forEach((t) => { const o = ctx.createOscillator(); const g = ctx.createGain(); o.type = 'square'; o.frequency.value = 880;
+        g.gain.setValueAtTime(0.0001, ctx.currentTime + t); g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + t + 0.18);
+        o.connect(g).connect(ctx.destination); o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.2); }); };
+      ctx.resume?.()?.catch?.(() => {}); beep(); beat = setInterval(() => { try { if (ctx.state !== 'closed') beep(); } catch (e) { /* */ } }, 1200);
+    } catch (e) { /* no sound on this browser */ }
+    if (a.vibrate !== false && navigator.vibrate) { navigator.vibrate([800, 400, 800]); vib = setInterval(() => navigator.vibrate([800, 400, 800]), 2000); }
+    const stop = (quiet) => { clearInterval(beat); clearInterval(vib); try { navigator.vibrate?.(0); } catch (e) { /* */ } try { ctx?.close()?.catch?.(() => {}); } catch (e) { /* */ } w.remove(); attRinging = null; if (!quiet) loadAttPending(); };
+    const auto = setTimeout(() => stop(), 120000);
+    attRinging = { stop: (q) => { clearTimeout(auto); stop(q); } };
+    $$('[data-r]', w).forEach((b) => b.addEventListener('click', async () => {
+      const r = b.dataset.r; attRinging?.stop(true);
+      try {
+        if (a.local) { if (r === 'snooze') a.snooze?.(); return; }
+        if (a.fire) {
+          const res = await API.rpc('cms_att_alarm_act_me', { p_fire: a.fire, p_action: r === 'open' ? 'done' : r });
+          if (r === 'snooze') toast(res?.state === 'snoozed' ? `Snoozed for ${res.minutes} min${res.left === 0 ? ' (last time)' : ''}` : 'No more snoozes');
+        }
+      } catch (e) { toast(e.message, 'err'); }
+      if (r === 'open') location.hash = '#/me/attendance';
+    }));
+  }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => {
+    if (e.data?.type === 'att-alarm') attRing(e.data.alarm || {});
+    if (e.data?.type === 'att-open') location.hash = '#/me/attendance';
+  });
+  // no notifications on this phone: the own alarms still ring while the CMS is open
+  let attLocalTimer = null;
+  async function attLocalAlarms() {
+    if (attLocalTimer || !selfOn('attendance')) return;
+    let A = null; let sub = null;
+    const load = async () => { try { A = await API.rpc('cms_att_alarms_me'); sub = await attPushSub(); } catch (e) { A = null; } };
+    await load(); state.attAlarmsReload = load;
+    const tick = () => {
+      if (!A || (sub && Notification.permission === 'granted') || attRinging) return;
+      const now = new Date(Date.now() + 8 * 36e5); const hm = now.toISOString().slice(11, 16); const dow = ((now.getUTCDay() + 6) % 7) + 1; const today = now.toISOString().slice(0, 10);
+      (A.alarms || []).forEach((al) => {
+        if (!al.enabled || al.time !== hm) return;
+        const days = al.days || A.work_days || [1, 2, 3, 4, 5]; if (!days.includes(dow)) return;
+        const key = `attRang:${al.id}:${today}:${hm}`; if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1');
+        let n = 0;
+        const ring = () => attRing({ local: true, kind: 'alarm', title: `${al.label || 'Alarm'} · ${al.time}`, body: n ? `Snoozed ${n} time${n === 1 ? '' : 's'}.` : 'Alarm', vibrate: al.vibrate, can_snooze: n < al.snooze_max,
+          snooze: () => { n += 1; toast(`Snoozed for ${al.snooze_min} min`); setTimeout(ring, al.snooze_min * 60000); } });
+        ring();
+      });
+    };
+    attLocalTimer = setInterval(tick, 20000); tick();
+  }
+  async function attAlarmEdit(A, al) {
+    const v = al || { time: '07:00', label: '', days: null, vibrate: true, snooze_min: A.snooze_min || 5, snooze_max: A.snooze_max ?? 3, enabled: true };
+    const ok = await modal({ title: al ? 'Edit alarm' : 'Add an alarm', ok: 'Save',
+      body: `<div class="grid-2 tight"><label class="fld"><span>Time</span><input name="time" type="time" required value="${esc(v.time)}"></label>
+        <label class="fld"><span>Label <small class="muted">(optional)</small></span><input name="label" maxlength="60" value="${esc(v.label || '')}" placeholder="e.g. Wake up, Leave home"></label>
+        <div class="fld fld-2"><span>Days</span><label class="chk"><input type="radio" name="dm" value="work" ${v.days ? '' : 'checked'}> My working days${A.work_days ? ` (${esc(attDaysTxt(A.work_days))})` : ''}</label>
+          <label class="chk"><input type="radio" name="dm" value="pick" ${v.days ? 'checked' : ''}> These days:</label>
+          <div class="chk-row" data-days>${ATT_WD.map(([n, l]) => `<label class="chk"><input type="checkbox" name="wd" value="${n}" ${(v.days || []).includes(n) ? 'checked' : ''}> ${l}</label>`).join('')}</div></div>
+        <label class="fld"><span>Snooze for (minutes)</span><input name="smin" type="number" min="1" max="30" value="${esc(String(v.snooze_min))}"></label>
+        <label class="fld"><span>Snooze up to (times)</span><input name="smax" type="number" min="0" max="10" value="${esc(String(v.snooze_max))}"></label>
+        <label class="fld fld-2"><span>&nbsp;</span><label class="chk"><input type="checkbox" name="vib" ${v.vibrate ? 'checked' : ''}> Vibrate</label></label></div>
+        <p class="muted small">Skipped on your leave days and public holidays. With phone notifications on, it comes as a notification (with Snooze on Android); with the CMS open, it rings.</p>`,
+      onOpen: (w) => { const f = $('form', w); const sync = () => { const pick = f.dm.value === 'pick'; $$('input[name=wd]', w).forEach((c) => { c.disabled = !pick; }); $('[data-days]', w).style.opacity = pick ? 1 : 0.45; };
+        $$('input[name=dm]', w).forEach((r) => r.addEventListener('change', sync)); sync(); f.time.focus(); },
+      onOk: async (f) => {
+        if (!f.time.value) throw new Error('Give the time.');
+        const days = f.dm.value === 'pick' ? $$('input[name=wd]:checked', f).map((c) => Number(c.value)) : null;
+        if (days && !days.length) throw new Error('Tick at least one day, or choose "My working days".');
+        await API.rpc('cms_att_alarm_save', { p_id: al?.id || null, p: { time: f.time.value, label: f.label.value, days, vibrate: f.vib.checked, snooze_min: Number(f.smin.value || 5), snooze_max: Number(f.smax.value || 0), enabled: al ? al.enabled : true } });
+      } });
+    if (ok) { toast('Alarm saved'); state.attAlarmsReload?.(); render(); }
+  }
+  async function attAlarmsCard(box) {
+    let A; try { A = await API.rpc('cms_att_alarms_me'); } catch (e) { A = null; }
+    if (!A || !box) { if (box) box.innerHTML = ''; return; }
+    const sub = await attPushSub(); const perm = 'Notification' in window ? Notification.permission : 'unsupported';
+    const mine = sub && (A.phones || []).some((p) => sub.endpoint.endsWith(p.endpoint_end));
+    const pushTxt = !attPushOK() ? (attIsIOS() && !attStandalone() ? 'On iPhone, add the CMS to the Home Screen first (Share › Add to Home Screen), then open it from there to turn notifications on.' : 'This browser cannot show notifications; alarms ring only while the CMS is open.')
+      : perm === 'denied' ? 'Notifications are blocked for the CMS on this phone. Allow them in the browser or phone settings, then come back.'
+      : mine ? 'On for this phone.' : 'Off on this phone: alarms ring only while the CMS is open.';
+    box.innerHTML = `<section class="card att-alarms"><div class="card-head"><h3>${icon('bell')}Alarms &amp; reminders</h3><span class="muted small">Only on your phone; nobody else sees your alarms</span></div>
+      <div class="att-alarm-push ${mine ? 'on' : ''}"><div><b>Phone notifications</b><small class="sub">${esc(pushTxt)}</small>${(A.phones || []).length ? `<small class="sub">${(A.phones || []).length} phone${A.phones.length === 1 ? '' : 's'} with notifications: ${esc(A.phones.map((p) => p.label || 'Phone').join(', '))}</small>` : ''}</div>
+        <div class="btn-row">${mine ? '<button type="button" class="btn sm" data-al="test">Send a test</button><button type="button" class="btn sm ghost" data-al="off">Turn off</button>' : attPushOK() && perm !== 'denied' ? '<button type="button" class="btn sm primary" data-al="on">Turn on for this phone</button>' : ''}</div></div>
+      ${A.clocks_in ? `<label class="chk att-alarm-rem"><input type="checkbox" data-al="rem" ${A.reminders ? 'checked' : ''} ${A.reminders_on ? '' : 'disabled'}> <span><b>Clock in / out reminders</b><small class="sub">${A.reminders_on ? `${A.before_start} min before your start if you have not clocked in, and ${A.before_end} min before your end if you have not clocked out (working days only).` : 'Switched off by HR for now.'}</small></span></label>` : ''}
+      <div class="att-alarm-list">${(A.alarms || []).map((al) => `<div class="att-alarm ${al.enabled ? '' : 'off'}"><b class="att-alarm-time">${esc(al.time)}</b>
+          <div><b>${esc(al.label || 'Alarm')}</b><small class="sub">${esc(attDaysTxt(al.days))} · ${al.vibrate ? 'vibrate' : 'no vibrate'} · snooze ${al.snooze_max ? `${al.snooze_min} min × ${al.snooze_max}` : 'off'}</small></div>
+          <label class="switch" title="On / off"><input type="checkbox" data-alon="${esc(al.id)}" ${al.enabled ? 'checked' : ''} aria-label="Alarm on"><span></span></label>
+          <button type="button" class="btn sm ghost" data-aled="${esc(al.id)}">Edit</button><button type="button" class="icon-btn sm" data-aldel="${esc(al.id)}" aria-label="Delete">${icon('x')}</button></div>`).join('')
+        || '<p class="muted small">No alarms yet. Add one if you want an alarm (for example to wake up or to leave home); they are off until you add them.</p>'}</div>
+      ${(A.alarms || []).length < A.max ? `<div class="btn-row"><button type="button" class="btn sm" data-al="add">${icon('plus')}Add an alarm</button><span class="muted small">Up to ${A.max}.</span></div>` : ''}</section>`;
+    const busy = (b, on) => { if (b) { b.disabled = on; b.classList.toggle('busy', on); } };
+    $$('[data-al]', box).forEach((b) => b.addEventListener(b.type === 'checkbox' ? 'change' : 'click', async () => {
+      const k = b.dataset.al;
+      try {
+        if (k === 'on') { busy(b, true); await attPushOn(); toast('Notifications on for this phone'); state.attAlarmsReload?.(); }
+        else if (k === 'off') { busy(b, true); await attPushOff(); toast('Notifications off for this phone'); state.attAlarmsReload?.(); }
+        else if (k === 'test') { busy(b, true); const { data, error } = await API.sb().functions.invoke('att-push', { body: { event: 'test' } }); if (error) throw error; toast(data?.sent ? 'Test sent: it should appear in a few seconds (close or hide the CMS to see it as a notification)' : 'Not sent: turn notifications off and on again', data?.sent ? '' : 'err'); busy(b, false); return; }
+        else if (k === 'rem') { await API.rpc('cms_att_alarm_prefs_save', { p_reminders: b.checked }); toast(b.checked ? 'Reminders on' : 'Reminders off'); return; }
+        else if (k === 'add') { await attAlarmEdit(A, null); return; }
+        attAlarmsCard(box);
+      } catch (e) { busy(b, false); toast(e.message || String(e), 'err'); }
+    }));
+    $$('[data-aled]', box).forEach((b) => b.addEventListener('click', () => attAlarmEdit(A, A.alarms.find((x) => x.id === b.dataset.aled))));
+    $$('[data-alon]', box).forEach((c) => c.addEventListener('change', async () => {
+      const al = A.alarms.find((x) => x.id === c.dataset.alon);
+      try { await API.rpc('cms_att_alarm_save', { p_id: al.id, p: { ...al, enabled: c.checked } }); toast(c.checked ? `Alarm ${al.time} on` : `Alarm ${al.time} off`); state.attAlarmsReload?.(); attAlarmsCard(box); }
+      catch (e) { c.checked = !c.checked; toast(e.message, 'err'); }
+    }));
+    $$('[data-aldel]', box).forEach((b) => b.addEventListener('click', async () => {
+      const al = A.alarms.find((x) => x.id === b.dataset.aldel);
+      if (await confirmBox(`Delete the ${al.time} alarm?`, esc(al.label || 'Alarm'), 'Delete', true, () => API.rpc('cms_att_alarm_delete', { p_id: al.id }))) { toast('Alarm deleted'); state.attAlarmsReload?.(); attAlarmsCard(box); }
+    }));
+  }
   async function drawAttCard(box, opts = {}) {
     if (!box) return;
     let D; try { D = await API.rpc('cms_att_dash', { p_device: attDevice() }); } catch (e) { box.innerHTML = ''; return; }
@@ -6690,6 +6845,7 @@
         <p class="muted small">Lunch is a log only; the fixed ${num(P.break_min ?? 60)}-minute break is taken off your hours. Going out on duty counts as working time.</p>` : ''}
         <p class="muted small" id="ma-msg">Your location is read only when you tap the button.${P.pin_set === false ? ' (HR has not placed your centre on the map yet; your clock-ins are recorded and marked for HR.)' : ` Clock in within ${esc(String(P.radius_m || ''))} m of ${esc(P.site || 'your centre')}.`}</p>${centresNote}
       </section>
+      <div id="ma-alarms"></div>
       ${(T.records || []).length ? `<section class="card"><div class="card-head"><h3>Today</h3></div>${T.records.map((r) => `<div class="att-rec"><b>${esc(attKind(r.kind))}</b><span>${attTime(r.at)}</span><span class="muted small">${r.reason ? esc(r.reason) : r.distance_m != null ? `${num(r.distance_m)} m from the centre` : ''}${r.site && r.kind !== 'duty_tag' ? ` · ${esc(r.site)}` : ''}${r.kind.startsWith('duty') ? ` ${attMap(r.lat, r.lng)}` : ''}${r.photo ? ` · <a href="#" data-ph="${esc(r.photo)}">photo</a>` : ''}</span>${attFlags(r.flags)}</div>`).join('')}
         ${T.worked_min != null ? `<p class="small">Worked ${attHM(T.worked_min)}${T.break_min ? ` (after the ${T.break_min}-minute break)` : ''}${T.lunch_min ? ` · lunch logged ${attHM(T.lunch_min)}` : ''}</p>` : ''}</section>` : ''}
       ${attReqHtml(D)}
@@ -6740,7 +6896,7 @@
         render();
       } catch (x) { b.disabled = false; say(x.message); toast(x.message, 'err'); }
     }));
-    attReqWire(el, D); attPhotoLinks(el);
+    attReqWire(el, D); attPhotoLinks(el); attAlarmsCard($('#ma-alarms', el));
     $('#ma-fix', el).addEventListener('click', async () => {
       const ok = await modal({ title: 'Ask for a correction', ok: 'Send for approval',
         body: `<p class="muted small">For a forgotten clock-in or clock-out, or a wrong time. The person you report to (or HR) approves it; your original record is kept.</p>
@@ -7243,7 +7399,10 @@
         <h4 class="fld-2">No internet</h4>
         <label class="fld"><span>&nbsp;</span><label class="chk"><input type="checkbox" name="ofq" ${s.offline_queue !== false ? 'checked' : ''}> Save a clock-in on the phone when there is no internet, and send it later</label></label>
         <label class="fld"><span>Accept a saved clock-in up to (minutes old)</span><input name="ofm" type="number" min="5" max="1440" value="${esc(String(s.offline_max_min ?? 120))}"></label>
-        <h4 class="fld-2">Reminders <small class="muted">(sent once phone notifications are added)</small></h4>
+        <h4 class="fld-2">Reminders and alarms <small class="muted">(phone notifications; each person turns them on in My Attendance)</small></h4>
+        <label class="fld fld-2"><span>&nbsp;</span><label class="chk"><input type="checkbox" name="prm" ${s.push_reminders !== false ? 'checked' : ''}> Remind staff to clock in / out, only if they have not done it yet (they can switch their own reminders off)</label></label>
+        <label class="fld"><span>Snooze for (minutes, for the reminders and new alarms)</span><input name="asm" type="number" min="1" max="30" value="${esc(String(s.alarm_snooze_min ?? 5))}"></label>
+        <label class="fld"><span>Snooze up to (times)</span><input name="asx" type="number" min="0" max="10" value="${esc(String(s.alarm_snooze_max ?? 3))}"></label>
         <label class="fld"><span>Remind to clock in, minutes before the start</span><input name="rs" type="number" min="0" max="120" value="${esc(String(s.reminder_before_start_min ?? 5))}"></label>
         <label class="fld"><span>Remind to clock out, minutes before the end</span><input name="re" type="number" min="0" max="120" value="${esc(String(s.reminder_before_end_min ?? 5))}"></label>
         <h4 class="fld-2">Reasons for going out on duty</h4>
@@ -7305,6 +7464,7 @@
           out_grace_min: Number(f.ogr.value || 0), duty_gps_required: f.dgps.checked, duty_back_grace_min: Number(f.dbg.value || 0), duty_mileage_prompt: f.mil.checked, duty_receipt_prompt: f.rcp.checked,
           duty_photo: { on: f.dph.checked, tag: f.dph_tag.checked, out: f.dph_out.checked, back: f.dph_back.checked }, clockin_photo_outside: f.cpo.checked, photo_keep_days: Number(f.pkd.value || 90),
           offline_queue: f.ofq.checked, offline_max_min: Number(f.ofm.value || 120),
+          push_reminders: f.prm.checked, alarm_snooze_min: Number(f.asm.value || 5), alarm_snooze_max: Number(f.asx.value || 0),
           late_warning_daily: f.lw.checked, break_after_min: Number(f.brka.value || 0), duty_overdue_min: Number(f.dov.value || 120), reminder_before_start_min: Number(f.rs.value || 0), reminder_before_end_min: Number(f.re.value || 0), duty_reasons: dr } });
         toast('Settings saved');
       } catch (x) { toast(x.message, 'err'); }
@@ -7312,6 +7472,7 @@
   }
   async function loadAttPending() {
     try { state.attPending = await API.rpc('cms_att_pending'); drawBell(); } catch (e) { /* reminders only */ }
+    attLocalAlarms();
     if (attQueue().length) attFlush();
   }
   function attTasks() {

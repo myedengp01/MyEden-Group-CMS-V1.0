@@ -1732,3 +1732,22 @@ th.chk-col, td.chk-col { width: 34px; }
 .att-grants { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .att-grants > b { display: block; margin-bottom: 6px; }
 .att-abs .me-item { align-items: center; }
+
+/* PRI-012 C1 (v2026.12.29): alarm clock and reminders */
+.att-alarm-push { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px; background: var(--soft); border: 1px solid var(--line); }
+.att-alarm-push.on { border-color: #b7e3c0; background: rgba(60,181,74,.08); }
+.att-alarm-rem { display: flex; gap: 10px; align-items: flex-start; margin: 12px 0 4px; }
+.att-alarm-list { display: grid; gap: 8px; margin: 12px 0; }
+.att-alarm { display: grid; grid-template-columns: auto 1fr auto auto auto; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.att-alarm.off { opacity: .55; }
+.att-alarm-time { font-size: 26px; font-weight: 800; letter-spacing: -.5px; min-width: 76px; }
+.att-ring { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; background: rgba(10,17,32,.72); backdrop-filter: blur(4px); padding: 16px; }
+.att-ring-box { background: var(--card); color: var(--ink); border-radius: 22px; padding: 26px 22px; width: min(420px, 100%); text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,.35); }
+.att-ring-bell { font-size: 54px; display: inline-block; animation: att-shake .6s ease-in-out infinite; }
+@keyframes att-shake { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-14deg); } 75% { transform: rotate(14deg); } }
+@media (prefers-reduced-motion: reduce) { .att-ring-bell { animation: none; } }
+.att-ring-time { display: block; font-size: 44px; font-weight: 800; margin: 6px 0; }
+.att-ring-box h3 { margin: 4px 0; }
+.att-ring-btns { display: grid; gap: 10px; margin-top: 18px; }
+.att-ring-btns .btn { min-height: 52px; font-size: 18px; justify-content: center; }
+@media (max-width: 560px) { .att-alarm { grid-template-columns: auto 1fr auto; } .att-alarm .btn, .att-alarm .icon-btn { grid-row: 2; } }
