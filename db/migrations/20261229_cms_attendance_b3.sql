@@ -280,3 +280,14 @@ begin
   perform cron.schedule('cms-att-nightly', '25 16 * * *',
     $j$select net.http_post(url := 'https://vzngfswtofegimfcoigx.supabase.co/functions/v1/att-notify', body := '{"event":"nightly"}'::jsonb, headers := '{"Content-Type":"application/json"}'::jsonb)$j$);
 end $c$;
+
+-- hardening (applied as cms_attendance_b3_hardening): the photo checks are for signed-in users only
+revoke all on function public.cms_att_photo_can_read(text) from public, anon;
+revoke all on function public.cms_att_photo_can_write(text) from public, anon;
+grant execute on function public.cms_att_photo_can_read(text) to authenticated;
+grant execute on function public.cms_att_photo_can_write(text) to authenticated;
+do $$ declare f regprocedure; begin
+  for f in select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'private' and p.proname = 'cms_att_photo_ok' loop
+    execute format('alter function %s set search_path = public, pg_temp', f);
+  end loop;
+end $$;
