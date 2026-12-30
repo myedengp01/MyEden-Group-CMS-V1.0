@@ -7124,8 +7124,8 @@
   const rpDayN = (n) => (n ? `${n} day(s)` : '—');
   const RP_RQW = { pending: 'waiting', approved: 'approved', rejected: 'rejected', cancelled: 'cancelled' };
   const RP_RQL = { late_in: 'Late clock-in', early_out: 'Early clock-out · leaving for the day', late_out: 'Late clock-out', absent: 'No clock-in', step_out: 'Stepped out' };
-  const RP_LEG = [['Present', 'P'], ['Late', 'L'], ['Very late (> 30 min)', 'LV'], ['Left early', 'E'], ['Excused (approved)', 'X'], ['No clock-in (absent)', 'NI'], ['No clock-out', 'NO'], ['Annual leave', 'AL'],
-    ['Sick leave / MC', 'MC'], ['Unpaid leave', 'UPL'], ['Other leave', 'OL'], ['Leave pending', 'LP'], ['Public holiday', 'PH'], ['Not a working day', 'OFF'], ['Worked on a non-working day', 'OT'], ['No fixed hours', 'NF']];
+  const RP_LEG = [['Present', 'P'], ['Late', 'L'], ['Very late', 'LV'], ['Left early', 'E'], ['Excused', 'X'], ['No clock-in', 'NI'], ['No clock-out', 'NO'], ['Annual leave', 'AL'],
+    ['MC', 'MC'], ['Unpaid leave', 'UPL'], ['Other leave', 'OL'], ['Leave pending', 'LP'], ['Public holiday', 'PH'], ['Not working day', 'OFF'], ['Off-day work', 'OT'], ['No fixed hours', 'NF']];
   function rpStatus(d) {
     const so = (d.requests || []).some((r) => r.kind === 'step_out'); const half = d.half ? ` · half day (${d.half})` : '';
     switch (d.code) {
@@ -7157,19 +7157,25 @@
   const rpBreak = (d) => { const ss = d.sessions || []; return ss.length ? (d.break ? `${d.break} min` : ss.length > 1 ? 'none (gap)' : 'none') : ''; };
   const rpTitle = (R) => { const a = rpDate(R.from); const b = rpDate(R.to); return a.getDate() === 1 && a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear() ? a.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) : `${rpDL(R.from)} – ${rpDL(R.to)}`; };
   const rpHours = (H) => (H.no_fixed ? 'No fixed hours' : `${H.start || ''}–${H.end || ''}${(H.days || []).length ? ` · ${attDaysTxt2(H.days)}` : ''}${H.break ? ` · break ${H.break} min` : ''}`);
-  const rpSums = (T) => [['Hours worked', rpHMX(T.worked), 'P'], ['Late', T.late_n ? `${T.late_n} times · ${rpHMX(T.late)}` : '—', 'L'], ['Left early', T.early_n ? `${T.early_n} times · ${rpHMX(T.early)}` : '—', 'E'],
-    ['Late clock-out', T.late_out_n ? `${T.late_out_n} times · ${rpHMX(T.late_out)}` : '—', 'LP'], ['Away (not excused)', T.away ? rpHMX(T.away) : '—', 'E'], ['No clock-in', T.ni || '—', 'NI'],
-    ['No clock-out', T.no || '—', 'NO'], ['Annual leave', rpDayN(T.AL), 'AL'], ['Sick leave / MC', rpDayN(T.MC), 'MC'], ['Unpaid leave', rpDayN(T.UPL), 'UPL'],
-    ['Other leave', rpDayN(T.OL), 'OL'], ['Worked on non-working days', T.OT ? `${T.OT} day(s) · ${rpHMX(T.OT_min)}` : '—', 'OT']];
+  const rpSums = (T) => [['Hours worked', rpHMX(T.worked), 'P'], ['Late', T.late_n ? `${T.late_n}× · ${rpHMX(T.late)}` : '—', 'L'], ['Left early', T.early_n ? `${T.early_n}× · ${rpHMX(T.early)}` : '—', 'E'],
+    ['Late clock-out', T.late_out_n ? `${T.late_out_n}× · ${rpHMX(T.late_out)}` : '—', 'LP'], ['Away', T.away ? rpHMX(T.away) : '—', 'E'], ['No clock-in', T.ni || '—', 'NI'],
+    ['No clock-out', T.no || '—', 'NO'], ['Annual leave', rpDayN(T.AL), 'AL'], ['MC', rpDayN(T.MC), 'MC'], ['Unpaid leave', rpDayN(T.UPL), 'UPL'],
+    ['Other leave', rpDayN(T.OL), 'OL'], ['Off-day work', T.OT ? `${T.OT} day(s) · ${rpHMX(T.OT_min)}` : '—', 'OT']];
   const rpFill = (k) => { const c = RP_CODES[k] || RP_CODES.OFF; return `background:#${c[1]};color:#${c[2]}`; };
+  // compact landscape layout (CLC, 30 Dec 2026): lunch column, out on duty inside the notes, notes wrap to 2 lines, totals on 2 lines, colour codes on 1 line
+  const rpDuty = (d) => (d.duty || []).map((x) => `Duty ${rpT(x.out)}–${x.back ? rpT(x.back) : '…'}${x.reason ? ` ${x.reason}` : ''}${(x.tags || []).length ? ` (${x.tags.map((g) => g.note || `${Number(g.lat).toFixed(4)}, ${Number(g.lng).toFixed(4)}`).join('; ')})` : ''}${x.late_back ? ' · back late' : ''}`);
+  const rpNotesAll = (d) => [...rpDuty(d), ...rpNotes(d)];
+  const rpLunch = (x) => x.lunch.join(', ');
+  const rpCols = (nS, gps) => { const h = ['Date', 'Day', 'Status', 'Hours']; for (let i = 0; i < nS; i++) h.push(i ? `Clock in (${i + 1})` : 'Clock in', i ? `Clock out (${i + 1})` : 'Clock out');
+    h.push('Worked', 'Break off', 'Late (In)', 'Early (Out)', 'Late (Out)', 'Away', 'Lunch'); if (gps) h.push('GPS distance'); h.push('Request / notes (incl. out on duty)'); return h; };
   function rpPersonSheet(R, p, days, o) {
     const T = p.totals || {}; const H = p.hours || {};
     const nS = Math.max(2, ...days.map((d) => (d.sessions || []).length));
-    const head = ['Date', 'Day', 'Status', 'Hours']; for (let i = 0; i < nS; i++) head.push(i ? `Clock in (${i + 1})` : 'Clock in', i ? `Clock out (${i + 1})` : 'Clock out');
-    head.push('Worked', 'Break off', 'Late (In)', 'Early (Out)', 'Late (Out)', 'Away', 'Lunch', 'Out on duty'); if (o.gps) head.push('GPS distance'); head.push('Request / notes');
+    const head = rpCols(nS, o.gps);
+    const W = [11, 7, 25, 17]; for (let s = 0; s < nS; s++) W.push(10, 10); W.push(14, 12, 11, 11, 11, 10, 16); if (o.gps) W.push(20);
     const rows = days.map((d) => { const x = rpParts(d, o.gps); const k = d.code; const ss = d.sessions || []; const dim = rpDim(d); const lastOut = Math.max(1, ss.length) - 1;
       const td = (v, cls = '', st = '') => `<td class="${cls}"${st ? ` style="${st}"` : ''}>${v}</td>`;
-      let cells = td(esc(rpDL(d.date).slice(0, 6)), 'l') + td(RP_WD[rpDate(d.date).getDay()]) + td(esc(rpStatus(d)), `l rs${dim ? "" : " b"}`, dim ? '' : rpFill(k)) + td(esc(rpPlan(d, x)));
+      let cells = td(esc(rpDL(d.date).slice(0, 6)), 'l') + td(RP_WD[rpDate(d.date).getDay()]) + td(esc(rpStatus(d)), `l rs${dim ? '' : ' b'}`, dim ? '' : rpFill(k)) + td(esc(rpPlan(d, x)));
       for (let s = 0; s < nS; s++) { const se = ss[s];
         const inSt = s === 0 && d.late > 0 ? 'color:#E65100;font-weight:700' : '';
         const outSt = s === lastOut && k === 'NO' ? `${rpFill('NO')};font-weight:700` : s === lastOut && d.early > 0 ? 'color:#8D6E00;font-weight:700' : '';
@@ -7178,21 +7184,20 @@
         + td(d.late > 0 ? rpHMX(d.late) : '', d.late > 0 ? 'b' : '', d.late > 0 ? `${rpFill(d.late > (R.settings?.late_very_min || 30) ? 'LV' : 'L')};color:#E65100` : '')
         + td(d.early > 0 ? rpHMX(d.early) : '', d.early > 0 ? 'b' : '', d.early > 0 ? rpFill('E') : '')
         + td(d.late_out > 0 ? rpHMX(d.late_out) : '', d.late_out > 0 ? 'b' : '', d.late_out > 0 ? 'color:#4A148C' : '') + td(d.away > 0 ? rpHMX(d.away) : '')
-        + td(x.lunch.map(esc).join('<br>'), 'nw') + td(x.duty.map(esc).join('<br>'), 'l') + (o.gps ? td(x.gps.map(esc).join('<br>'), 'l') : '') + td(rpNotes(d).map(esc).join('<br>'), 'l');
+        + td(esc(rpLunch(x))) + (o.gps ? td(`<div class="nt">${esc(x.gps.join('; '))}</div>`, 'l') : '') + td(`<div class="nt">${esc(rpNotesAll(d).join('; '))}</div>`, 'l');
       return `<tr${dim ? ` class="dim" style="${rpFill(k)}"` : ''}>${cells}</tr>`; }).join('');
-    const sums = rpSums(T); const sumRows = []; for (let i = 0; i < sums.length; i += 2) sumRows.push(sums.slice(i, i + 2));
+    const sums = rpSums(T);
     return `<section class="sheet rp-sheet rp-pp">${rpSign(o.wm)}
       <h2 class="rp-h">Attendance report · ${esc(rpTitle(R))}</h2>
-      <table class="rp-info"><tr><td>Name</td><th>${esc(UP(p.name))}</th><td>Employee ID</td><th>${esc(p.employee_id || '—')}</th></tr>
-        <tr><td>Company</td><th>${esc(p.company || '—')}</th><td>Centre</td><th>${esc(p.site || '—')}</th></tr>
-        <tr><td>Position</td><th>${esc(p.position || '—')}</th><td>Approver (HOD / PIC)</td><th>${esc(UP(p.approver) || 'HR')}</th></tr>
-        <tr><td>Working hours</td><th>${esc(rpHours(H))}</th><td>Hours from</td><th>${esc(H.from || '—')}</th></tr></table>
-      <table class="rp-t rp-pt"><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows || `<tr><td colspan="${head.length}" class="l">No days in this period.</td></tr>`}</tbody></table>
-      <h3 class="rp-h3">Month totals</h3>
-      <table class="rp-sum">${sumRows.map((pr) => `<tr>${pr.map(([a, b, k]) => `<td class="b" style="${rpFill(k)}">${esc(a)}</td><td class="b">${esc(String(b))}</td>`).join('')}</tr>`).join('')}</table>
-      <h3 class="rp-h3 sm">Colour codes</h3>
-      <div class="rp-leg">${RP_LEG.map(([t, k]) => `<span style="${rpFill(k)}">${esc(t)}</span>`).join('')}</div>
-      <p class="rp-signl">Checked by HR: ____________________ &nbsp; Date: ___________ &emsp;&emsp;&emsp; Staff acknowledgement: ____________________ &nbsp; Date: ___________</p>
+      <div class="rp-info"><span>Name</span><b>${esc(UP(p.name))}</b><span>Employee ID</span><b>${esc(p.employee_id || '—')}</b><span>Company</span><b>${esc(p.company || '—')}</b><span>Centre</span><b>${esc(p.site || '—')}</b>
+        <span>Position</span><b>${esc(p.position || '—')}</b><span>Approver (HOD / PIC)</span><b>${esc(UP(p.approver) || 'HR')}</b><span>Working hours</span><b>${esc(rpHours(H))}</b><span>Hours from</span><b>${esc(H.from || '—')}</b></div>
+      <table class="rp-pt"><colgroup>${W.map((w) => `<col style="width:${w}mm">`).join('')}<col></colgroup><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead>
+        <tbody>${rows || `<tr><td colspan="${head.length}" class="l">No days in this period.</td></tr>`}</tbody></table>
+      <div class="rp-cap">Month totals</div>
+      <table class="rp-strip"><tr class="lab">${sums.map(([a, , k]) => `<td style="${rpFill(k)}">${esc(a)}</td>`).join('')}</tr><tr class="val">${sums.map(([, b]) => `<td>${esc(String(b))}</td>`).join('')}</tr></table>
+      <div class="rp-cap">Colour codes</div>
+      <table class="rp-leg"><tr>${RP_LEG.map(([t, k]) => `<td style="${rpFill(k)}">${esc(t)}</td>`).join('')}</tr></table>
+      <div class="rp-signl"><span>Checked by HR: ______________________ &nbsp; Date: ____________</span><span>Staff acknowledgement: ______________________ &nbsp; Date: ____________</span></div>
       <div class="rp-foot"><span>MyEden Group CMS · Attendance report (per person) · printed ${esc(new Date().toLocaleString('en-GB'))} by ${esc(R.printed_by || '')}</span><span>${esc(p.employee_id || '')}</span></div></section>`;
   }
   const rpChunk = (a, n) => { const out = []; for (let i = 0; i < a.length; i += n) out.push(a.slice(i, i + n)); return out.length ? out : [[]]; };
@@ -7276,63 +7281,62 @@
         r.getCell(1).numFmt = 'dd mmm yyyy'; codeCell(r.getCell(6), d.code); r.getCell(6).value = d.code; r.alignment = { vertical: 'top', wrapText: true }; });
       ws.columns.forEach((c, i) => { c.width = [12, 6, 28, 12, 18, 7, 9, 9, 8, 9, 9, 9, 8, 14, 30][i] || 40; }); ws.views = [{ state: 'frozen', ySplit: 4, xSplit: 3 }]; setup(ws);
     } else if (view === 'person') {
-      // one sheet per person, laid out like the approved sample (30 Dec 2026): details block, coloured status words, session columns, month totals, colour codes, sign-off
+      // one sheet per person in the compact landscape layout shared with the print / PDF page (CLC, 30 Dec 2026)
       const thin = { style: 'thin', color: { argb: 'FFD0D7E2' } }; const BD = { top: thin, left: thin, bottom: thin, right: thin };
-      const AF = (x = {}) => ({ name: 'Arial', size: 9, ...x });
-      const col = (hex) => ({ argb: `FF${hex}` });
-      const hmx = rpHMX; const status = rpStatus; const LEG = RP_LEG; const ttl = rpTitle(R);
+      const AF = (x = {}) => ({ name: 'Arial', size: 8, ...x }); const col = (hex) => ({ argb: `FF${hex}` });
+      const ttl = rpTitle(R);
+      // split columns 1..n-1 into `k` groups of similar width, the notes column (n) on its own
+      const groups = (W, k) => { const n = W.length; const m = k - 1; const tot = W.slice(0, n - 1).reduce((a, b) => a + b, 0); const out = []; let s = 1; let acc = 0;
+        for (let j = 1; j < n; j++) { acc += W[j - 1]; if (out.length < m - 1 && acc >= tot * (out.length + 1) / m) { out.push([s, j]); s = j + 1; } }
+        if (s <= n - 1) out.push([s, n - 1]); out.push([n, n]); return out; };
+      const put = (ws, r, c0, c1, v, k, sz, align = 'center') => { const c = ws.getCell(r, c0); c.value = v; c.fill = fill(RP_CODES[k][1]); c.font = { name: 'Arial', size: sz, bold: true, color: col(RP_CODES[k][2]) };
+        c.alignment = { horizontal: align, vertical: 'middle', indent: align === 'left' ? 1 : 0 }; c.border = BD; if (c1 > c0) ws.mergeCells(r, c0, r, c1); };
       people.forEach((p) => {
         const ws = wb.addWorksheet(safe(UP(p.name)), { views: [{ showGridLines: false }] }); const H = p.hours || {}; const T = p.totals || {};
         const days = p.days.filter(dayOk);
         const nS = Math.max(2, ...days.map((d) => (d.sessions || []).length));
-        const HD = ['Date', 'Day', 'Status', 'Hours'];
-        for (let i = 0; i < nS; i++) HD.push(i ? `Clock in (${i + 1})` : 'Clock in', i ? `Clock out (${i + 1})` : 'Clock out');
-        const cW = HD.length + 1; // Worked
-        HD.push('Worked', 'Break off', 'Late (In)', 'Early (Out)', 'Late (Out)', 'Away', 'Lunch', 'Out on duty'); if (o.gps) HD.push('GPS distance'); HD.push('Request / notes');
-        const cLate = cW + 2; const cEarly = cW + 3; const cLO = cW + 4; const NC = HD.length;
-        const t1 = ws.getCell('A1'); t1.value = `Attendance report · ${ttl}`; t1.font = { name: 'Arial', size: 14, bold: true, color: col('13294B') };
-        const hrs = rpHours(H);
+        const HD = rpCols(nS, o.gps); const NC = HD.length; const cW = 5 + 2 * nS; const cLate = cW + 2; const cEarly = cW + 3; const cLO = cW + 4;
+        const W = [8, 5, 17, 11]; for (let s = 0; s < nS; s++) W.push(7, 7); W.push(10, 8, 7, 7, 7, 7, 10); if (o.gps) W.push(16); W.push(44);
+        const t1 = ws.getCell('A1'); t1.value = `Attendance report · ${ttl}`; t1.font = { name: 'Arial', size: 13, bold: true, color: col('13294B') };
+        const mid = Math.max(9, Math.round(NC / 2) + 1);
         [['Name', UP(p.name), 'Employee ID', p.employee_id || '—'], ['Company', p.company || '—', 'Centre', p.site || '—'], ['Position', p.position || '—', 'Approver (HOD / PIC)', UP(p.approver) || 'HR'],
-          ['Working hours', hrs, 'Hours from', H.from || '—']].forEach(([a, b, c, d], i) => {
-          const r = 3 + i;
-          ws.getCell(r, 1).value = a; ws.getCell(r, 1).font = AF({ color: col('5C6A82') }); ws.getCell(r, 2).value = b; ws.getCell(r, 2).font = AF({ bold: true }); ws.mergeCells(r, 2, r, 5);
-          ws.getCell(r, 7).value = c; ws.getCell(r, 7).font = AF({ color: col('5C6A82') }); ws.getCell(r, 9).value = d; ws.getCell(r, 9).font = AF({ bold: true }); ws.mergeCells(r, 9, r, 13); });
-        const R0 = 8; const hr = ws.getRow(R0); hr.height = 30;
-        HD.forEach((h, j) => { const c = hr.getCell(j + 1); c.value = h; c.fill = fill('13294B'); c.font = AF({ bold: true, color: col('FFFFFF') }); c.border = BD; c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; });
+          ['Working hours', rpHours(H), 'Hours from', H.from || '—']].forEach(([a, b, c, d], i) => { const r = 2 + i;
+          ws.getCell(r, 1).value = a; ws.getCell(r, 1).font = AF({ color: col('5C6A82') }); ws.mergeCells(r, 1, r, 2);
+          ws.getCell(r, 3).value = b; ws.getCell(r, 3).font = AF({ bold: true }); ws.mergeCells(r, 3, r, mid - 1);
+          ws.getCell(r, mid).value = c; ws.getCell(r, mid).font = AF({ color: col('5C6A82') }); ws.mergeCells(r, mid, r, mid + 2);
+          ws.getCell(r, mid + 3).value = d; ws.getCell(r, mid + 3).font = AF({ bold: true }); ws.mergeCells(r, mid + 3, r, NC); });
+        const R0 = 7; const hr = ws.getRow(R0); hr.height = 24;
+        HD.forEach((h, j) => { const c = hr.getCell(j + 1); c.value = h; c.fill = fill('13294B'); c.font = { name: 'Arial', size: 7.5, bold: true, color: col('FFFFFF') }; c.border = BD; c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; });
         days.forEach((d, i) => {
-          const x = rpParts(d, o.gps); const k = d.code; const ss = d.sessions || []; const r = ws.getRow(R0 + 1 + i);
-          const dim = k === 'OFF' || k === 'PH';
-          const notes = rpNotes(d);
-          const vals = [rpXD(d.date), RP_WD[rpDate(d.date).getDay()], status(d), rpPlan(d, x)];
+          const x = rpParts(d, o.gps); const k = d.code; const ss = d.sessions || []; const r = ws.getRow(R0 + 1 + i); const dim = rpDim(d);
+          const notes = rpNotesAll(d).join('; ');
+          const vals = [rpXD(d.date), RP_WD[rpDate(d.date).getDay()], rpStatus(d), rpPlan(d, x)];
           for (let s = 0; s < nS; s++) { const se = ss[s]; vals.push(se ? rpT(se.in) : '', se ? (se.out ? rpT(se.out) : '—') : ''); }
-          const brk = rpBreak(d);
-          vals.push(d.worked ? hmx(d.worked) : '', brk, d.late > 0 ? hmx(d.late) : '', d.early > 0 ? hmx(d.early) : '', d.late_out > 0 ? hmx(d.late_out) : '', d.away > 0 ? hmx(d.away) : '', x.lunch.join('\n'), x.duty.join('\n'));
-          if (o.gps) vals.push(x.gps.join('\n')); vals.push(notes.join('\n'));
-          vals.forEach((v, j) => { const c = r.getCell(j + 1); c.value = v; c.border = BD; c.font = AF(); c.alignment = { horizontal: j === 2 || j >= NC - (o.gps ? 4 : 3) ? 'left' : 'center', vertical: 'middle', wrapText: j === 2 || j >= NC - (o.gps ? 4 : 3) }; });
-          r.getCell(1).numFmt = 'dd mmm'; r.getCell(1).alignment = { horizontal: 'left', vertical: 'middle' };
+          vals.push(d.worked ? rpHMX(d.worked) : '', rpBreak(d), d.late > 0 ? rpHMX(d.late) : '', d.early > 0 ? rpHMX(d.early) : '', d.late_out > 0 ? rpHMX(d.late_out) : '', d.away > 0 ? rpHMX(d.away) : '', rpLunch(x));
+          if (o.gps) vals.push(x.gps.join('; ')); vals.push(notes);
+          vals.forEach((v, j) => { const c = r.getCell(j + 1); c.value = v; c.border = BD; c.font = AF(); const wrap = j === 2 || j >= NC - (o.gps ? 2 : 1);
+            c.alignment = { horizontal: j === 0 || wrap ? 'left' : 'center', vertical: 'middle', wrapText: wrap }; });
+          r.getCell(1).numFmt = 'dd mmm';
           const sc = r.getCell(3); const cc = RP_CODES[k] || RP_CODES.OFF; sc.fill = fill(cc[1]); sc.font = AF({ bold: !dim, color: col(cc[2]) });
+          const lastOut = 4 + 2 * Math.max(1, ss.length);
           if (d.late > 0) { const c = r.getCell(cLate); c.fill = fill(RP_CODES[d.late > (R.settings?.late_very_min || 30) ? 'LV' : 'L'][1]); c.font = AF({ bold: true, color: col('E65100') }); r.getCell(5).font = AF({ bold: true, color: col('E65100') }); }
-          if (d.early > 0) { const c = r.getCell(cEarly); c.fill = fill(RP_CODES.E[1]); c.font = AF({ bold: true, color: col('8D6E00') }); const lastOut = 4 + 2 * Math.max(1, ss.length); r.getCell(lastOut).font = AF({ bold: true, color: col('8D6E00') }); }
+          if (d.early > 0) { const c = r.getCell(cEarly); c.fill = fill(RP_CODES.E[1]); c.font = AF({ bold: true, color: col('8D6E00') }); r.getCell(lastOut).font = AF({ bold: true, color: col('8D6E00') }); }
           if (d.late_out > 0) r.getCell(cLO).font = AF({ bold: true, color: col('4A148C') });
-          if (k === 'NO') { const lastOut = 4 + 2 * Math.max(1, ss.length); const c = r.getCell(lastOut); c.fill = fill(RP_CODES.NO[1]); c.font = AF({ bold: true, color: col(RP_CODES.NO[2]) }); }
+          if (k === 'NO') { const c = r.getCell(lastOut); c.fill = fill(RP_CODES.NO[1]); c.font = AF({ bold: true, color: col(RP_CODES.NO[2]) }); }
           if (dim) for (let j = 1; j <= NC; j++) { const c = r.getCell(j); c.fill = fill(cc[1]); c.font = AF({ color: col(k === 'OFF' ? '90A4AE' : cc[2]) }); }
+          r.height = notes.length > 52 || rpStatus(d).length > 22 ? 22 : 12;
         });
         let r = R0 + days.length + 2;
-        ws.getCell(r, 1).value = 'Month totals'; ws.getCell(r, 1).font = { name: 'Arial', size: 11, bold: true, color: col('13294B') };
-        const sums = rpSums(T);
-        sums.forEach(([a, b, k], i) => { const rr = r + 1 + Math.floor(i / 2); const cc = i % 2 ? 7 : 1;
-          const c = ws.getCell(rr, cc); c.value = a; c.fill = fill(RP_CODES[k][1]); c.font = AF({ bold: true, color: col(RP_CODES[k][2]) }); c.border = BD; ws.mergeCells(rr, cc, rr, cc + 2);
-          const v = ws.getCell(rr, cc + 3); v.value = b; v.font = AF({ bold: true }); v.border = BD; v.alignment = { horizontal: 'left' }; ws.mergeCells(rr, cc + 3, rr, cc + 5); });
-        r += 2 + Math.ceil(sums.length / 2) + 1;
+        ws.getCell(r, 1).value = 'Month totals'; ws.getCell(r, 1).font = AF({ bold: true, color: col('13294B') });
+        const TS = groups(W, 6); rpSums(T).forEach(([a, b, k], i) => { const [c0, c1] = TS[i % 6]; put(ws, r + 1 + Math.floor(i / 6), c0, c1, `${a}:  ${b}`, k, 7.5, 'left'); });
+        r += 4;
         ws.getCell(r, 1).value = 'Colour codes'; ws.getCell(r, 1).font = AF({ bold: true, color: col('13294B') });
-        LEG.forEach(([txt, k], i) => { const rr = r + 1 + Math.floor(i / 5); const cc = 1 + (i % 5) * 3; const c = ws.getCell(rr, cc);
-          c.value = txt; c.fill = fill(RP_CODES[k][1]); c.font = { name: 'Arial', size: 8, bold: true, color: col(RP_CODES[k][2]) }; c.border = BD; ws.mergeCells(rr, cc, rr, cc + 2); });
-        r += 2 + Math.ceil(LEG.length / 5) + 1;
+        const LS = groups(W, 8); RP_LEG.forEach(([t, k], i) => { const [c0, c1] = LS[i % 8]; put(ws, r + 1 + Math.floor(i / 8), c0, c1, t, k, 7); });
+        r += 4;
         ws.getCell(r, 1).value = 'Checked by HR: ____________________   Date: ___________          Staff acknowledgement: ____________________   Date: ___________'; ws.getCell(r, 1).font = AF({ color: col('5C6A82') });
-        const W = [13, 6, 22, 12]; for (let s = 0; s < nS; s++) W.push(9, 9); W.push(11, 10, 9, 9, 9, 8, 13, 26); if (o.gps) W.push(18); W.push(34);
         W.forEach((w, j) => { ws.getColumn(j + 1).width = w; });
         ws.views = [{ state: 'frozen', ySplit: R0, xSplit: 0, showGridLines: false }];
-        ws.pageSetup = { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1, margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 } };
+        ws.pageSetup = { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1, margins: { left: 0.3, right: 0.3, top: 0.35, bottom: 0.35, header: 0.2, footer: 0.2 } };
         ws.headerFooter = { oddFooter: `&CMyEden Group CMS · Attendance report (per person) · printed ${new Date().toLocaleString('en-GB')} by ${R.printed_by || ''} · page &P of &N` };
       });
     }
