@@ -1792,3 +1792,16 @@ th.chk-col, td.chk-col { width: 34px; }
   .sheet.rp-sheet { page: land; box-shadow: none; }
   .rp-noprint { display: none !important; }
 }
+/* per-person page laid out like the per-person Excel (v2026.12.30-11:45) */
+.rp-pp { font-family: Arial, Helvetica, sans-serif; font-size: 7.2pt; }
+.rp-pp .rp-h { font-size: 13pt; color: #13294b; margin: 0 0 1mm; }
+.rp-pp .rp-info { border-collapse: collapse; width: 100%; } .rp-pp .rp-info td, .rp-pp .rp-info th { text-align: left; padding: .4mm 2mm .4mm 0; font-size: 8pt; }
+.rp-pp .rp-info td { color: #5c6a82; width: 32mm; white-space: nowrap; } .rp-pp .rp-info th { font-weight: 700; color: #111; width: 105mm; }
+.rp-pp .rp-pt th, .rp-pp .rp-pt td { border: 1px solid #d0d7e2; text-align: center; vertical-align: middle; padding: .55mm .8mm; }
+.rp-pp .rp-pt thead th { font-size: 6.8pt; } .rp-pp .rp-pt td.l { text-align: left; } .rp-pp .rp-pt td.b, .rp-pp td.b { font-weight: 700; } .rp-pp .rp-pt td.nw { white-space: nowrap; }
+.rp-pp .rp-pt td.rs { white-space: nowrap; border-radius: 0; } .rp-pp .rp-pt tr.dim td { color: inherit; background: transparent; }
+.rp-pp .rp-h3 { font-size: 10pt; color: #13294b; margin: 3mm 0 1mm; } .rp-pp .rp-h3.sm { font-size: 8pt; }
+.rp-pp .rp-sum { border-collapse: collapse; } .rp-pp .rp-sum td { border: 1px solid #d0d7e2; padding: .6mm 2mm; font-size: 7.6pt; min-width: 34mm; }
+.rp-pp .rp-sum td:nth-child(2n) { min-width: 40mm; }
+.rp-pp .rp-leg { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; max-width: 220mm; } .rp-pp .rp-leg span { border: 1px solid #d0d7e2; padding: .5mm 1.5mm; font-weight: 700; font-size: 6.8pt; }
+.rp-pp .rp-signl { color: #5c6a82; font-size: 8pt; margin-top: 6mm; }

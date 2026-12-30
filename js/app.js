@@ -7119,26 +7119,81 @@
       plan: d.plan_start ? `${d.plan_start}–${d.plan_end}` : '' };
   }
   const rpSign = (wm) => `${wm ? '<div class="rp-wm">DRAFT – not an official record</div>' : ''}`;
+  // per-person layout shared by the Excel sheet and the print / PDF page (approved by CLC on 30 Dec 2026)
+  const rpHMX = (m) => { m = Math.round(Number(m) || 0); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min` : `${m} min`; };
+  const rpDayN = (n) => (n ? `${n} day(s)` : '—');
+  const RP_RQW = { pending: 'waiting', approved: 'approved', rejected: 'rejected', cancelled: 'cancelled' };
+  const RP_RQL = { late_in: 'Late clock-in', early_out: 'Early clock-out · leaving for the day', late_out: 'Late clock-out', absent: 'No clock-in', step_out: 'Stepped out' };
+  const RP_LEG = [['Present', 'P'], ['Late', 'L'], ['Very late (> 30 min)', 'LV'], ['Left early', 'E'], ['Excused (approved)', 'X'], ['No clock-in (absent)', 'NI'], ['No clock-out', 'NO'], ['Annual leave', 'AL'],
+    ['Sick leave / MC', 'MC'], ['Unpaid leave', 'UPL'], ['Other leave', 'OL'], ['Leave pending', 'LP'], ['Public holiday', 'PH'], ['Not a working day', 'OFF'], ['Worked on a non-working day', 'OT'], ['No fixed hours', 'NF']];
+  function rpStatus(d) {
+    const so = (d.requests || []).some((r) => r.kind === 'step_out'); const half = d.half ? ` · half day (${d.half})` : '';
+    switch (d.code) {
+      case 'P': return so ? 'Present · stepped out' : 'Present';
+      case 'L': case 'LV': return 'Late';
+      case 'E': return d.early > 0 ? 'Left early' : 'Away (not excused)';
+      case 'X': return so ? 'Present · stepped out' : d.late_raw > 0 ? 'Late (excused)' : 'Left early (excused)';
+      case 'NI': return 'No clock-in, no leave';
+      case 'NO': return 'No clock-out';
+      case 'AL': return `Annual leave${half}`;
+      case 'MC': return `Sick leave (MC)${half}`;
+      case 'UPL': return `Unpaid leave${half}`;
+      case 'OL': return `Other leave${d.leave ? ` · ${d.leave}` : ''}`;
+      case 'LP': return `Leave pending${d.pending ? ` · ${d.pending}` : ''}`;
+      case 'PH': return `Public holiday${d.holiday ? ` · ${d.holiday}` : ''}`;
+      case 'OT': return 'Worked (non-working day)';
+      case 'NF': return 'No fixed hours';
+      default: return 'Not a working day';
+    }
+  }
+  function rpNotes(d) {
+    const n = (d.requests || []).map((q) => `${RP_RQL[q.kind] || q.kind}${q.kind === 'step_out' && q.reason ? ` (${q.reason})` : ''} · ${RP_RQW[q.status] || q.status}`);
+    if (d.code === 'NO') n.push('Ask for a correction'); if (d.code === 'OT') n.push('OT: compare with OTCF');
+    if (d.schedule) n.push('Temporary hours'); if (d.other_centre) n.push(`At ${d.other_centre}`); (d.flags || []).forEach((f) => n.push(String(f).replace(/_/g, ' ')));
+    return n;
+  }
+  const rpDim = (d) => d.code === 'OFF' || d.code === 'PH';
+  const rpPlan = (d, x) => (rpDim(d) || (['AL', 'MC', 'UPL', 'OL'].includes(d.code) && !d.half) ? '—' : (x.plan || '—'));
+  const rpBreak = (d) => { const ss = d.sessions || []; return ss.length ? (d.break ? `${d.break} min` : ss.length > 1 ? 'none (gap)' : 'none') : ''; };
+  const rpTitle = (R) => { const a = rpDate(R.from); const b = rpDate(R.to); return a.getDate() === 1 && a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear() ? a.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) : `${rpDL(R.from)} – ${rpDL(R.to)}`; };
+  const rpHours = (H) => (H.no_fixed ? 'No fixed hours' : `${H.start || ''}–${H.end || ''}${(H.days || []).length ? ` · ${attDaysTxt2(H.days)}` : ''}${H.break ? ` · break ${H.break} min` : ''}`);
+  const rpSums = (T) => [['Hours worked', rpHMX(T.worked), 'P'], ['Late', T.late_n ? `${T.late_n} times · ${rpHMX(T.late)}` : '—', 'L'], ['Left early', T.early_n ? `${T.early_n} times · ${rpHMX(T.early)}` : '—', 'E'],
+    ['Late clock-out', T.late_out_n ? `${T.late_out_n} times · ${rpHMX(T.late_out)}` : '—', 'LP'], ['Away (not excused)', T.away ? rpHMX(T.away) : '—', 'E'], ['No clock-in', T.ni || '—', 'NI'],
+    ['No clock-out', T.no || '—', 'NO'], ['Annual leave', rpDayN(T.AL), 'AL'], ['Sick leave / MC', rpDayN(T.MC), 'MC'], ['Unpaid leave', rpDayN(T.UPL), 'UPL'],
+    ['Other leave', rpDayN(T.OL), 'OL'], ['Worked on non-working days', T.OT ? `${T.OT} day(s) · ${rpHMX(T.OT_min)}` : '—', 'OT']];
+  const rpFill = (k) => { const c = RP_CODES[k] || RP_CODES.OFF; return `background:#${c[1]};color:#${c[2]}`; };
   function rpPersonSheet(R, p, days, o) {
     const T = p.totals || {}; const H = p.hours || {};
-    const rows = days.map((d) => { const x = rpParts(d, o.gps); const dt = rpDate(d.date);
-      return `<tr class="${['OFF', 'PH'].includes(d.code) ? 'rp-dim' : ''}"><td class="nw">${esc(rpDL(d.date).slice(0, 6))}</td><td>${RP_WD[dt.getDay()]}</td><td>${rpCode(d.code)}</td><td class="nw">${esc(x.plan)}</td>
-        <td class="nw">${x.ins.map(esc).join('<br>')}</td><td class="nw">${x.outs.map(esc).join('<br>')}</td><td class="n">${rpM(d.worked)}</td><td class="n">${d.break ? d.break : ''}</td>
-        <td class="n ${d.late > 0 ? 'rp-bad' : ''}">${d.late || ''}</td><td class="n ${d.early > 0 ? 'rp-bad' : ''}">${d.early || ''}</td><td class="n">${d.late_out || ''}</td><td class="n">${d.away || ''}</td>
-        <td class="nw">${x.lunch.map(esc).join('<br>')}</td><td>${x.duty.map(esc).join('<br>')}</td>${o.gps ? `<td>${x.gps.map(esc).join('<br>')}</td>` : ''}<td>${x.notes.map(esc).join('<br>')}</td></tr>`; }).join('');
-    const used = [...new Set(days.map((d) => d.code))];
-    return `<section class="sheet rp-sheet">${rpSign(o.wm)}
-      <div class="rp-top"><div><b class="rp-title">Attendance report</b><span>${esc(rpDL(R.from))} – ${esc(rpDL(R.to))}</span></div><div class="rp-co">${esc(p.company || '')}</div></div>
-      <div class="rp-kv"><span>Name <b>${esc(UP(p.name))}</b></span><span>Employee ID <b>${esc(p.employee_id || '—')}</b></span><span>Department <b>${esc(p.department || '—')}</b></span><span>Position <b>${esc(p.position || '—')}</b></span>
-        <span>Centre <b>${esc(p.site || '—')}</b></span><span>Approver <b>${esc(p.approver || 'HR')}</b></span><span>Hours <b>${H.no_fixed ? 'No fixed hours' : `${esc(H.start || '')}–${esc(H.end || '')}`}${H.break ? ` · break ${H.break} min` : ''}${H.from ? ` · ${esc(H.from)}` : ''}</b></span></div>
-      <table class="rp-t"><thead><tr><th>Date</th><th>Day</th><th>Status</th><th>Hours</th><th>Clock in</th><th>Clock out</th><th>Worked</th><th>Break off</th><th>Late (In)</th><th>Early (Out)</th><th>Late (Out)</th><th>Away</th><th>Lunch</th><th>Out on duty</th>${o.gps ? '<th>GPS distance</th>' : ''}<th>Request / notes</th></tr></thead>
-      <tbody>${rows || `<tr><td colspan="${o.gps ? 16 : 15}" class="muted">No days in this period.</td></tr>`}</tbody></table>
-      <div class="rp-tot"><span>Days worked <b>${T.days || 0}</b></span><span>Worked <b>${rpM(T.worked) || '0:00'}</b></span><span>Late <b>${T.late_n || 0}× · ${attHM(T.late || 0)}</b></span><span>Early out <b>${T.early_n || 0}× · ${attHM(T.early || 0)}</b></span>
-        <span>Late out <b>${T.late_out_n || 0}× · ${attHM(T.late_out || 0)}</b></span><span>Away <b>${attHM(T.away || 0)}</b></span><span>No clock-in <b>${T.ni || 0}</b></span><span>No clock-out <b>${T.no || 0}</b></span>
-        <span>AL <b>${T.AL || 0}</b></span><span>MC <b>${T.MC || 0}</b></span><span>UPL <b>${T.UPL || 0}</b></span><span>Other leave <b>${T.OL || 0}</b></span><span>Off-day work <b>${T.OT || 0} · ${rpM(T.OT_min) || '0:00'}</b></span></div>
-      <div class="rp-legend">${used.map((k) => `${rpCode(k)} ${esc(RP_CODES[k]?.[0] || k)}`).join(' &nbsp; ')} &nbsp; · Times in minutes unless h:mm.</div>
-      <div class="rp-signs"><div>Employee signature &amp; date</div><div>Verified by HR &amp; date</div></div>
-      <div class="rp-foot"><span>Printed by ${esc(R.printed_by || '')} · ${esc(new Date().toLocaleString('en-GB'))}</span><span>MyEden Group CMS</span></div></section>`;
+    const nS = Math.max(2, ...days.map((d) => (d.sessions || []).length));
+    const head = ['Date', 'Day', 'Status', 'Hours']; for (let i = 0; i < nS; i++) head.push(i ? `Clock in (${i + 1})` : 'Clock in', i ? `Clock out (${i + 1})` : 'Clock out');
+    head.push('Worked', 'Break off', 'Late (In)', 'Early (Out)', 'Late (Out)', 'Away', 'Lunch', 'Out on duty'); if (o.gps) head.push('GPS distance'); head.push('Request / notes');
+    const rows = days.map((d) => { const x = rpParts(d, o.gps); const k = d.code; const ss = d.sessions || []; const dim = rpDim(d); const lastOut = Math.max(1, ss.length) - 1;
+      const td = (v, cls = '', st = '') => `<td class="${cls}"${st ? ` style="${st}"` : ''}>${v}</td>`;
+      let cells = td(esc(rpDL(d.date).slice(0, 6)), 'l') + td(RP_WD[rpDate(d.date).getDay()]) + td(esc(rpStatus(d)), `l rs${dim ? "" : " b"}`, dim ? '' : rpFill(k)) + td(esc(rpPlan(d, x)));
+      for (let s = 0; s < nS; s++) { const se = ss[s];
+        const inSt = s === 0 && d.late > 0 ? 'color:#E65100;font-weight:700' : '';
+        const outSt = s === lastOut && k === 'NO' ? `${rpFill('NO')};font-weight:700` : s === lastOut && d.early > 0 ? 'color:#8D6E00;font-weight:700' : '';
+        cells += td(se ? esc(rpT(se.in)) : '', '', inSt) + td(se ? (se.out ? esc(rpT(se.out)) : '—') : '', '', outSt); }
+      cells += td(d.worked ? rpHMX(d.worked) : '') + td(esc(rpBreak(d)))
+        + td(d.late > 0 ? rpHMX(d.late) : '', d.late > 0 ? 'b' : '', d.late > 0 ? `${rpFill(d.late > (R.settings?.late_very_min || 30) ? 'LV' : 'L')};color:#E65100` : '')
+        + td(d.early > 0 ? rpHMX(d.early) : '', d.early > 0 ? 'b' : '', d.early > 0 ? rpFill('E') : '')
+        + td(d.late_out > 0 ? rpHMX(d.late_out) : '', d.late_out > 0 ? 'b' : '', d.late_out > 0 ? 'color:#4A148C' : '') + td(d.away > 0 ? rpHMX(d.away) : '')
+        + td(x.lunch.map(esc).join('<br>'), 'nw') + td(x.duty.map(esc).join('<br>'), 'l') + (o.gps ? td(x.gps.map(esc).join('<br>'), 'l') : '') + td(rpNotes(d).map(esc).join('<br>'), 'l');
+      return `<tr${dim ? ` class="dim" style="${rpFill(k)}"` : ''}>${cells}</tr>`; }).join('');
+    const sums = rpSums(T); const sumRows = []; for (let i = 0; i < sums.length; i += 2) sumRows.push(sums.slice(i, i + 2));
+    return `<section class="sheet rp-sheet rp-pp">${rpSign(o.wm)}
+      <h2 class="rp-h">Attendance report · ${esc(rpTitle(R))}</h2>
+      <table class="rp-info"><tr><td>Name</td><th>${esc(UP(p.name))}</th><td>Employee ID</td><th>${esc(p.employee_id || '—')}</th></tr>
+        <tr><td>Company</td><th>${esc(p.company || '—')}</th><td>Centre</td><th>${esc(p.site || '—')}</th></tr>
+        <tr><td>Position</td><th>${esc(p.position || '—')}</th><td>Approver (HOD / PIC)</td><th>${esc(UP(p.approver) || 'HR')}</th></tr>
+        <tr><td>Working hours</td><th>${esc(rpHours(H))}</th><td>Hours from</td><th>${esc(H.from || '—')}</th></tr></table>
+      <table class="rp-t rp-pt"><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows || `<tr><td colspan="${head.length}" class="l">No days in this period.</td></tr>`}</tbody></table>
+      <h3 class="rp-h3">Month totals</h3>
+      <table class="rp-sum">${sumRows.map((pr) => `<tr>${pr.map(([a, b, k]) => `<td class="b" style="${rpFill(k)}">${esc(a)}</td><td class="b">${esc(String(b))}</td>`).join('')}</tr>`).join('')}</table>
+      <h3 class="rp-h3 sm">Colour codes</h3>
+      <div class="rp-leg">${RP_LEG.map(([t, k]) => `<span style="${rpFill(k)}">${esc(t)}</span>`).join('')}</div>
+      <p class="rp-signl">Checked by HR: ____________________ &nbsp; Date: ___________ &emsp;&emsp;&emsp; Staff acknowledgement: ____________________ &nbsp; Date: ___________</p>
+      <div class="rp-foot"><span>MyEden Group CMS · Attendance report (per person) · printed ${esc(new Date().toLocaleString('en-GB'))} by ${esc(R.printed_by || '')}</span><span>${esc(p.employee_id || '')}</span></div></section>`;
   }
   const rpChunk = (a, n) => { const out = []; for (let i = 0; i < a.length; i += n) out.push(a.slice(i, i + n)); return out.length ? out : [[]]; };
   const rpDates = (R) => { const out = []; for (let d = rpDate(R.from); d <= rpDate(R.to); d.setDate(d.getDate() + 1)) out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`); return out; };
@@ -7225,32 +7280,7 @@
       const thin = { style: 'thin', color: { argb: 'FFD0D7E2' } }; const BD = { top: thin, left: thin, bottom: thin, right: thin };
       const AF = (x = {}) => ({ name: 'Arial', size: 9, ...x });
       const col = (hex) => ({ argb: `FF${hex}` });
-      const hmx = (m) => { m = Math.round(Number(m) || 0); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min` : `${m} min`; };
-      const dayN = (n) => (n ? `${n} day(s)` : '—');
-      const R0d = rpDate(R.from); const R1d = rpDate(R.to);
-      const whole = R0d.getDate() === 1 && R0d.getMonth() === R1d.getMonth() && R0d.getFullYear() === R1d.getFullYear();
-      const ttl = whole ? R0d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) : `${rpDL(R.from)} – ${rpDL(R.to)}`;
-      const RQW = { pending: 'waiting', approved: 'approved', rejected: 'rejected', cancelled: 'cancelled' };
-      const RQL = { late_in: 'Late clock-in', early_out: 'Early clock-out · leaving for the day', late_out: 'Late clock-out', absent: 'No clock-in', step_out: 'Stepped out' };
-      const status = (d) => { const so = (d.requests || []).some((r) => r.kind === 'step_out');
-        switch (d.code) {
-          case 'P': return so ? 'Present · stepped out' : 'Present';
-          case 'L': case 'LV': return 'Late';
-          case 'E': return d.early > 0 ? 'Left early' : 'Away (not excused)';
-          case 'X': return so ? 'Present · stepped out' : d.late_raw > 0 ? 'Late (excused)' : 'Left early (excused)';
-          case 'NI': return 'No clock-in, no leave';
-          case 'NO': return 'No clock-out';
-          case 'AL': return `Annual leave${d.half ? ` · half day (${d.half})` : ''}`;
-          case 'MC': return `Sick leave (MC)${d.half ? ` · half day (${d.half})` : ''}`;
-          case 'UPL': return `Unpaid leave${d.half ? ` · half day (${d.half})` : ''}`;
-          case 'OL': return `Other leave${d.leave ? ` · ${d.leave}` : ''}`;
-          case 'LP': return `Leave pending${d.pending ? ` · ${d.pending}` : ''}`;
-          case 'PH': return `Public holiday${d.holiday ? ` · ${d.holiday}` : ''}`;
-          case 'OT': return 'Worked (non-working day)';
-          case 'NF': return 'No fixed hours';
-          default: return 'Not a working day'; } };
-      const LEG = [['Present', 'P'], ['Late', 'L'], ['Very late (> 30 min)', 'LV'], ['Left early', 'E'], ['Excused (approved)', 'X'], ['No clock-in (absent)', 'NI'], ['No clock-out', 'NO'], ['Annual leave', 'AL'],
-        ['Sick leave / MC', 'MC'], ['Unpaid leave', 'UPL'], ['Other leave', 'OL'], ['Leave pending', 'LP'], ['Public holiday', 'PH'], ['Not a working day', 'OFF'], ['Worked on a non-working day', 'OT'], ['No fixed hours', 'NF']];
+      const hmx = rpHMX; const status = rpStatus; const LEG = RP_LEG; const ttl = rpTitle(R);
       people.forEach((p) => {
         const ws = wb.addWorksheet(safe(UP(p.name)), { views: [{ showGridLines: false }] }); const H = p.hours || {}; const T = p.totals || {};
         const days = p.days.filter(dayOk);
@@ -7261,7 +7291,7 @@
         HD.push('Worked', 'Break off', 'Late (In)', 'Early (Out)', 'Late (Out)', 'Away', 'Lunch', 'Out on duty'); if (o.gps) HD.push('GPS distance'); HD.push('Request / notes');
         const cLate = cW + 2; const cEarly = cW + 3; const cLO = cW + 4; const NC = HD.length;
         const t1 = ws.getCell('A1'); t1.value = `Attendance report · ${ttl}`; t1.font = { name: 'Arial', size: 14, bold: true, color: col('13294B') };
-        const hrs = H.no_fixed ? 'No fixed hours' : `${H.start || ''}–${H.end || ''}${(H.days || []).length ? ` · ${attDaysTxt2 ? attDaysTxt2(H.days) : ''}` : ''}${H.break ? ` · break ${H.break} min` : ''}`;
+        const hrs = rpHours(H);
         [['Name', UP(p.name), 'Employee ID', p.employee_id || '—'], ['Company', p.company || '—', 'Centre', p.site || '—'], ['Position', p.position || '—', 'Approver (HOD / PIC)', UP(p.approver) || 'HR'],
           ['Working hours', hrs, 'Hours from', H.from || '—']].forEach(([a, b, c, d], i) => {
           const r = 3 + i;
@@ -7272,12 +7302,10 @@
         days.forEach((d, i) => {
           const x = rpParts(d, o.gps); const k = d.code; const ss = d.sessions || []; const r = ws.getRow(R0 + 1 + i);
           const dim = k === 'OFF' || k === 'PH';
-          const notes = (d.requests || []).map((q) => `${RQL[q.kind] || q.kind}${q.kind === 'step_out' && q.reason ? ` (${q.reason})` : ''} · ${RQW[q.status] || q.status}`);
-          if (k === 'NO') notes.push('Ask for a correction'); if (k === 'OT') notes.push('OT: compare with OTCF');
-          if (d.schedule) notes.push('Temporary hours'); if (d.other_centre) notes.push(`At ${d.other_centre}`); (d.flags || []).forEach((f) => notes.push(String(f).replace(/_/g, ' ')));
-          const vals = [rpXD(d.date), RP_WD[rpDate(d.date).getDay()], status(d), dim || ['AL', 'MC', 'UPL', 'OL'].includes(k) && !d.half ? '—' : (x.plan || '—')];
+          const notes = rpNotes(d);
+          const vals = [rpXD(d.date), RP_WD[rpDate(d.date).getDay()], status(d), rpPlan(d, x)];
           for (let s = 0; s < nS; s++) { const se = ss[s]; vals.push(se ? rpT(se.in) : '', se ? (se.out ? rpT(se.out) : '—') : ''); }
-          const brk = ss.length ? (d.break ? `${d.break} min` : ss.length > 1 ? 'none (gap)' : 'none') : '';
+          const brk = rpBreak(d);
           vals.push(d.worked ? hmx(d.worked) : '', brk, d.late > 0 ? hmx(d.late) : '', d.early > 0 ? hmx(d.early) : '', d.late_out > 0 ? hmx(d.late_out) : '', d.away > 0 ? hmx(d.away) : '', x.lunch.join('\n'), x.duty.join('\n'));
           if (o.gps) vals.push(x.gps.join('\n')); vals.push(notes.join('\n'));
           vals.forEach((v, j) => { const c = r.getCell(j + 1); c.value = v; c.border = BD; c.font = AF(); c.alignment = { horizontal: j === 2 || j >= NC - (o.gps ? 4 : 3) ? 'left' : 'center', vertical: 'middle', wrapText: j === 2 || j >= NC - (o.gps ? 4 : 3) }; });
@@ -7291,10 +7319,7 @@
         });
         let r = R0 + days.length + 2;
         ws.getCell(r, 1).value = 'Month totals'; ws.getCell(r, 1).font = { name: 'Arial', size: 11, bold: true, color: col('13294B') };
-        const sums = [['Hours worked', hmx(T.worked), 'P'], ['Late', T.late_n ? `${T.late_n} times · ${hmx(T.late)}` : '—', 'L'], ['Left early', T.early_n ? `${T.early_n} times · ${hmx(T.early)}` : '—', 'E'],
-          ['Late clock-out', T.late_out_n ? `${T.late_out_n} times · ${hmx(T.late_out)}` : '—', 'LP'], ['Away (not excused)', T.away ? hmx(T.away) : '—', 'E'], ['No clock-in', T.ni || '—', 'NI'],
-          ['No clock-out', T.no || '—', 'NO'], ['Annual leave', dayN(T.AL), 'AL'], ['Sick leave / MC', dayN(T.MC), 'MC'], ['Unpaid leave', dayN(T.UPL), 'UPL'],
-          ['Other leave', dayN(T.OL), 'OL'], ['Worked on non-working days', T.OT ? `${T.OT} day(s) · ${hmx(T.OT_min)}` : '—', 'OT']];
+        const sums = rpSums(T);
         sums.forEach(([a, b, k], i) => { const rr = r + 1 + Math.floor(i / 2); const cc = i % 2 ? 7 : 1;
           const c = ws.getCell(rr, cc); c.value = a; c.fill = fill(RP_CODES[k][1]); c.font = AF({ bold: true, color: col(RP_CODES[k][2]) }); c.border = BD; ws.mergeCells(rr, cc, rr, cc + 2);
           const v = ws.getCell(rr, cc + 3); v.value = b; v.font = AF({ bold: true }); v.border = BD; v.alignment = { horizontal: 'left' }; ws.mergeCells(rr, cc + 3, rr, cc + 5); });
