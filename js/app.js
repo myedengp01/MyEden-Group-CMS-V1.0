@@ -7189,6 +7189,8 @@
         jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }, pagebreak: { mode: ['css', 'legacy'], after: '.rp-sheet' } }).from(box.firstElementChild).save();
     } finally { box.remove(); }
   }
+  // Excel stores dates without a time zone: give it midnight UTC, or Malaysia's midnight shows as the day before
+  const rpXD = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
   async function rpExcel(R, view, people, dayOk, o) {
     const EX = await rpLib('ExcelJS', 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js');
     const wb = new EX.Workbook(); wb.creator = 'MyEden Group CMS'; wb.created = new Date();
@@ -7215,7 +7217,7 @@
       const ws = wb.addWorksheet(safe('Daily details')); title(ws, 'Attendance · daily details', period); ws.addRow([]);
       ws.addRow(['Date', 'Day', 'Name', 'Employee ID', 'Centre', 'Status', 'Clock in', 'Clock out', 'Worked', 'Late (In) min', 'Early (Out) min', 'Late (Out) min', 'Away min', 'Lunch', 'Out on duty', ...(o.gps ? ['GPS distance'] : []), 'Request / notes']); head(ws, 4);
       rpDailyRows(people, dayOk).forEach(([p, d]) => { const x = rpParts(d, o.gps);
-        const r = ws.addRow([rpDate(d.date), RP_WD[rpDate(d.date).getDay()], UP(p.name), p.employee_id || '', p.site || '', d.code, x.ins.join('\n'), x.outs.join('\n'), rpM(d.worked), d.late || null, d.early || null, d.late_out || null, d.away || null, x.lunch.join('\n'), x.duty.join('\n'), ...(o.gps ? [x.gps.join('\n')] : []), x.notes.join('\n')]);
+        const r = ws.addRow([rpXD(d.date), RP_WD[rpDate(d.date).getDay()], UP(p.name), p.employee_id || '', p.site || '', d.code, x.ins.join('\n'), x.outs.join('\n'), rpM(d.worked), d.late || null, d.early || null, d.late_out || null, d.away || null, x.lunch.join('\n'), x.duty.join('\n'), ...(o.gps ? [x.gps.join('\n')] : []), x.notes.join('\n')]);
         r.getCell(1).numFmt = 'dd mmm yyyy'; codeCell(r.getCell(6), d.code); r.getCell(6).value = d.code; r.alignment = { vertical: 'top', wrapText: true }; });
       ws.columns.forEach((c, i) => { c.width = [12, 6, 28, 12, 18, 7, 9, 9, 8, 9, 9, 9, 8, 14, 30][i] || 40; }); ws.views = [{ state: 'frozen', ySplit: 4, xSplit: 3 }]; setup(ws);
     } else if (view === 'person') {
@@ -7226,7 +7228,7 @@
         ws.addRow([]);
         ws.addRow(['Date', 'Day', 'Status', 'Hours', 'Clock in', 'Clock out', 'Worked', 'Break off (min)', 'Late (In) min', 'Early (Out) min', 'Late (Out) min', 'Away min', 'Lunch', 'Out on duty', ...(o.gps ? ['GPS distance'] : []), 'Request / notes']); head(ws, 6);
         p.days.filter(dayOk).forEach((d) => { const x = rpParts(d, o.gps);
-          const r = ws.addRow([rpDate(d.date), RP_WD[rpDate(d.date).getDay()], d.code, x.plan, x.ins.join('\n'), x.outs.join('\n'), rpM(d.worked), d.break || null, d.late || null, d.early || null, d.late_out || null, d.away || null, x.lunch.join('\n'), x.duty.join('\n'), ...(o.gps ? [x.gps.join('\n')] : []), x.notes.join('\n')]);
+          const r = ws.addRow([rpXD(d.date), RP_WD[rpDate(d.date).getDay()], d.code, x.plan, x.ins.join('\n'), x.outs.join('\n'), rpM(d.worked), d.break || null, d.late || null, d.early || null, d.late_out || null, d.away || null, x.lunch.join('\n'), x.duty.join('\n'), ...(o.gps ? [x.gps.join('\n')] : []), x.notes.join('\n')]);
           r.getCell(1).numFmt = 'dd mmm'; codeCell(r.getCell(3), d.code); r.getCell(3).value = d.code; r.alignment = { vertical: 'top', wrapText: true };
           if (d.late > 0) r.getCell(9).font = { color: { argb: 'FFB71C1C' }, bold: true }; if (d.early > 0) r.getCell(10).font = { color: { argb: 'FFB71C1C' }, bold: true }; });
         ws.addRow([]);
