@@ -409,10 +409,11 @@
         <p>One platform for every person, from application to offboarding.</p>
         <div class="hero-chips">${(a.roles || []).map((r, i) => `<span class="hchip c${i % 6}">${esc(r.name)}${r.companies ? ' · ' + esc(r.companies.join(', ')) : ''}</span>`).join('')}</div>
       </section>
-      <div id="dash-att"></div>
+      <div id="dash-att"></div><div id="dash-today"></div>
       <section class="kpis" id="kpis">${['blue', 'green', 'orange', 'violet'].map((t) => `<div class="kpi ${t} skel"><span class="kpi-ic"></span><div><span class="kpi-label">&nbsp;</span><b class="kpi-val">…</b><span class="kpi-note">&nbsp;</span></div></div>`).join('')}</section>
       <div id="dash-rest">${loading()}</div>`;
     drawAttCard($('#dash-att', el), { focus: new URLSearchParams(location.hash.split('?')[1] || '').get('att') === '1' });
+    drawTodayCard($('#dash-today', el));
     let d;
     try { d = await API.rpc('cms_dashboard'); state.dash = d; drawBell(); }
     catch (e) { $('#dash-rest', el).innerHTML = errorCard(e.message); wireRetry(el); $('#kpis', el).innerHTML = ''; return; }
@@ -6801,10 +6802,16 @@
     const q = new URLSearchParams(location.hash.split('?')[1] || '');
     const month = q.get('m') || null; const dev = attDevice();
     el.innerHTML = `${pageHead(item)}<div id="ma-body">${loading()}</div>`;
+    if (q.get('view') === 'myreport' || q.get('view') === 'centre') {
+      const mine = q.get('view') === 'myreport';
+      $('#ma-body', el).innerHTML = `<div class="btn-row no-print" style="margin-bottom:10px"><a class="btn sm ghost" href="#/me/attendance">‹ My Attendance</a><b>${mine ? 'My attendance report' : 'Centre attendance report'}</b></div><div id="ma-rp"></div>`;
+      try { await attReports($('#ma-rp', el), mine ? 'self' : 'pic'); } catch (e) { $('#ma-rp', el).innerHTML = errorCard(e.message); }
+      return;
+    }
     let D; try { D = await API.rpc('cms_att_me', { p_device: dev, p_month: month }); } catch (e) { $('#ma-body', el).innerHTML = errorCard(e.message); wireRetry(el); return; }
     if (D.inactive) {
       $('#ma-body', el).innerHTML = `<section class="card"><div class="empty">${icon('clock')}<h3>${D.blocked ? 'Attendance is switched off for you' : D.mode === 'off' ? 'Attendance is switched off' : 'Attendance is in a test run'}</h3>
-        <p class="muted">${D.blocked ? 'HR has switched clocking in off for you. Ask HR if this is not right.' : D.mode === 'off' ? 'Clocking in is not in use at the moment. You will see it here once HR switches it on.' : 'Only the people testing it can clock in for now. You will be able to clock in here once it goes live.'}</p></div></section>`;
+        <p class="muted">${D.blocked ? 'HR has switched clocking in off for you. Ask HR if this is not right.' : D.mode === 'off' ? 'Clocking in is not in use at the moment. You will see it here once HR switches it on.' : 'Only the people testing it can clock in for now. You will be able to clock in here once it goes live.'}</p>${D.can_report ? `<div class="btn-row" style="justify-content:center"><a class="btn sm" href="${can('attendance', 'V') ? '#/attendance?tab=reports' : '#/me/attendance?view=centre'}">Attendance reports</a></div>` : ''}</div></section>`;
       return;
     }
     const P = D.plan || {}; const T = D.today_day || {};
@@ -6874,6 +6881,8 @@
           ${days.map((d) => `<tr><td class="nowrap">${esc(new Date(`${d.date}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' }))}</td><td>${attTag(d)} ${attLate(d)}${d.late_excused ? ` <span class="tag ok xs">late ${attHM(d.late_raw)} excused</span>` : ''}${d.early_min ? ` <span class="tag warn xs">left ${attHM(d.early_min)} early</span>` : ''}${(d.requests || []).some((q) => q.status === 'pending') ? ' <span class="tag xs">request waiting</span>' : ''}</td><td>${attTime(d.first_in)}</td><td>${attTime(d.last_out)}</td>
             <td class="nowrap">${attWorked(d)}${(d.duty || []).length ? `<small class="sub">duty ${attHM(d.duty.reduce((a, x) => a + (x.minutes || 0), 0))}</small>` : ''}</td><td>${d.flagged ? attFlags([...new Set((d.records || []).flatMap((r) => r.flags))]) : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No days yet</td></tr>'}
         </tbody></table></div></section>
+      <section class="card"><div class="card-head"><h3>${icon('file')}Reports</h3></div><div class="btn-row"><a class="btn sm" href="#/me/attendance?view=myreport">My report</a>${D.can_report ? (can('attendance', 'V') ? '<a class="btn sm" href="#/attendance?tab=reports">Attendance reports</a>' : '<a class="btn sm" href="#/me/attendance?view=centre">Centre report</a>') : ''}</div>
+        <p class="muted small">My report shows your days with the times, lateness and leave. It is marked DRAFT: it is not an official record.</p></section>
       ${D.corrections.length ? `<section class="card"><div class="card-head"><h3>My corrections</h3></div><div class="table-wrap"><table class="data"><tbody>
         ${D.corrections.map((c) => `<tr><td>${dShort(c.work_date)}<small class="sub">${c.kind === 'in' ? 'Clock in' : 'Clock out'} at ${attTime(c.proposed_at)}</small></td><td>${esc(c.reason)}${c.decision_note ? `<small class="sub">${esc(c.decided_by_name || '')}: ${esc(c.decision_note)}</small>` : ''}</td>
           <td><span class="tag ${c.status === 'approved' ? 'ok' : c.status === 'rejected' ? 'bad' : c.status === 'pending' ? 'warn' : ''} xs">${esc(c.status === 'pending' ? 'Waiting' : c.status[0].toUpperCase() + c.status.slice(1))}</span></td>
@@ -7045,7 +7054,269 @@
     });
   }
 
-  const ATT_TABS = [['board', 'Live board'], ['records', 'Records'], ['corrections', 'Corrections'], ['requests', 'Late & early requests'], ['phones', 'Phones'], ['sites', 'Centres & hours'], ['people', 'People'], ['payroll', 'To payroll'], ['settings', 'Settings']];
+  // ================================================================ ATTENDANCE · E1 dashboard card + reports (v2026.12.30)
+  // "Today at work" on the dashboard (HR / admins / directors see everyone; a centre PIC sees their centres), and the attendance reports:
+  // per person (one A4 page each), monthly grid, daily details and summary — filterable, with Excel (colours) and PDF / print.
+  const TW_CATS = [['late', 'Late', 'orange'], ['not_yet', 'Not in yet', 'violet'], ['absent', 'Absent', 'rose'], ['no_out', 'No clock-out', 'violet'],
+    ['in', 'In', 'green'], ['duty', 'Out on duty', 'sky'], ['no_fixed', 'No fixed hours', 'blue'], ['leave_al', 'Annual leave', 'blue'], ['leave_mc', 'MC', 'teal'],
+    ['leave_upl', 'Unpaid leave', 'grey'], ['leave_ol', 'Other leave', 'violet'], ['leave_pending', 'Leave pending', 'gold'], ['holiday', 'Public holiday', 'grey']];
+  const TW_ALWAYS = ['late', 'not_yet', 'absent', 'in'];
+  const rpT = (s) => (s ? new Date(s).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kuala_Lumpur' }) : '');
+  const rpM = (m) => { m = Math.round(Number(m) || 0); if (!m) return ''; return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; };
+  async function drawTodayCard(box) {
+    if (!box) return;
+    let day = null; const canRec = can('attendance', 'V');
+    const paint = (S) => {
+      if (!box.isConnected) return;
+      const by = {}; (S.people || []).forEach((p) => { (by[p.cat] = by[p.cat] || []).push(p); });
+      const note = (p) => p.cat === 'late' ? `${attHM(p.late_min)} · in ${rpT(p.first_in)}` : p.cat === 'in' || p.cat === 'no_fixed' ? `in ${rpT(p.first_in)}` : p.cat === 'no_out' ? `in ${rpT(p.first_in)}`
+        : p.cat === 'duty' ? (p.duty?.reason || 'out') : p.cat.startsWith('leave_') && p.cat !== 'leave_pending' ? `${p.leave || ''}${p.half ? ` ½ ${p.half}` : ''}` : p.cat === 'leave_pending' ? (p.pending || '') : '';
+      const chip = (p) => { const inner = `${esc(UP(p.name))}${note(p) ? ` <small>${esc(note(p))}</small>` : ''}`;
+        return canRec ? `<a class="tw-chip" href="#/attendance?tab=records&p=${esc(p.person_id)}" title="${esc(p.site || '')}">${inner}</a>` : `<span class="tw-chip" title="${esc(p.site || '')}">${inner}</span>`; };
+      const grps = TW_CATS.filter(([k]) => (by[k] || []).length || TW_ALWAYS.includes(k));
+      const nob = S.no_out_before || [];
+      box.innerHTML = `<section class="card tw-card"><div class="card-head"><h3>${icon('users')}Today at work</h3>
+          <div class="btn-row"><span class="muted small">${S.scope === 'pic' ? 'Your centres' : 'Everyone'}</span><input type="date" id="tw-d" value="${esc(S.date)}" aria-label="Day">
+          ${canRec ? '<a class="btn sm ghost" href="#/attendance?tab=reports">Reports ›</a>' : '<a class="btn sm ghost" href="#/me/attendance?view=centre">Reports ›</a>'}</div></div>
+        ${S.mode === 'test' ? '<p class="small muted">Test run: clock-in figures show the testers only; leave shows for everyone.</p>' : S.mode === 'off' ? '<p class="small muted">Attendance is switched off: only leave shows.</p>' : ''}
+        <div class="tw-grid">${grps.map(([k, l, t]) => `<div class="tw-grp tw-${t}"><div class="tw-h"><b>${(by[k] || []).length}</b> ${esc(l)}</div><div class="tw-names">${(by[k] || []).map(chip).join('') || '<span class="muted small">—</span>'}</div></div>`).join('')}</div>
+        ${nob.length ? `<div class="warn-box">${icon('clock')}<div><b>No clock-out earlier this week:</b> ${nob.map((x) => `${esc(UP(x.name))} (${esc(dShort(x.date))})`).join(', ')}</div></div>` : ''}</section>`;
+      $('#tw-d', box).addEventListener('change', (e) => { day = e.target.value || null; load(); });
+    };
+    const load = async () => { let S; try { S = await API.rpc('cms_att_today_summary', { p_date: day }); } catch (e) { box.innerHTML = ''; return false; } if (!S || !Array.isArray(S.people)) { box.innerHTML = ''; return false; } paint(S); return true; };
+    if (!(await load())) return;
+    const t = setInterval(() => { if (!box.isConnected) return clearInterval(t); if (!day && document.visibilityState === 'visible') load(); }, 60000);
+  }
+
+  const RP_CODES = { P: ['Present', 'E8F5E9', '1B5E20'], L: ['Late', 'FFE0B2', 'E65100'], LV: ['Very late', 'FFCDD2', 'B71C1C'], E: ['Left early / away', 'FFF3C4', '8D6E00'],
+    X: ['Excused', 'C8E6C9', '2E7D32'], NI: ['No clock-in', 'E53935', 'FFFFFF'], NO: ['No clock-out', 'CE93D8', '4A148C'], AL: ['Annual leave', 'BBDEFB', '0D47A1'],
+    MC: ['Sick leave (MC)', 'B2EBF2', '006064'], UPL: ['Unpaid leave', '9E9E9E', 'FFFFFF'], OL: ['Other leave', 'D1C4E9', '311B92'], LP: ['Leave pending', 'FFF9C4', '827717'],
+    PH: ['Public holiday', 'ECEFF1', '546E7A'], OFF: ['Not a working day', 'F5F5F5', 'B0BEC5'], OT: ['Worked on a non-working day', '2E7D32', 'FFFFFF'], NF: ['No fixed hours', 'E3F2FD', '1565C0'] };
+  const RP_FILTERS = [['late', 'Late (in)', (d) => d.late > 0], ['early', 'Early (out)', (d) => d.early > 0], ['late_out', 'Late (out)', (d) => d.late_out > 0], ['away', 'Away', (d) => d.away > 0],
+    ['NI', 'No clock-in', (d) => d.code === 'NI'], ['NO', 'No clock-out', (d) => d.code === 'NO'], ['AL', 'Annual leave', (d) => d.leave_kind === 'AL'], ['MC', 'MC', (d) => d.leave_kind === 'MC'],
+    ['UPL', 'Unpaid leave', (d) => d.leave_kind === 'UPL'], ['OL', 'Other leave', (d) => d.leave_kind === 'OL'], ['LP', 'Leave pending', (d) => d.code === 'LP'], ['OT', 'Worked off-day', (d) => d.code === 'OT'],
+    ['X', 'Excused', (d) => d.code === 'X' || (d.requests || []).some((r) => r.status === 'approved')], ['req', 'Has a request', (d) => (d.requests || []).length > 0],
+    ['duty', 'Out on duty', (d) => (d.duty || []).length > 0], ['other', 'Other centre', (d) => !!d.other_centre]];
+  const RP_WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const rpDate = (iso) => new Date(`${iso}T00:00:00`);
+  const rpDL = (iso) => rpDate(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  const rpCode = (k) => { const c = RP_CODES[k] || ['', 'FFFFFF', '111111']; return `<span class="rp-code" style="background:#${c[1]};color:#${c[2]}">${esc(k)}</span>`; };
+  // the parts of one day as plain text (shared by the page view and Excel)
+  function rpParts(d, gps) {
+    const ss = d.sessions || [];
+    const lunch = []; let lo = null; (d.lunch || []).forEach((x) => { if (x.kind === 'lunch_out') lo = x.at; else { lunch.push(`${rpT(lo) || '?'}–${rpT(x.at)}`); lo = null; } }); if (lo) lunch.push(`${rpT(lo)}–…`);
+    const duty = (d.duty || []).map((x) => `${rpT(x.out)}–${x.back ? rpT(x.back) : '…'} ${x.reason || ''}${(x.tags || []).length ? ` [${x.tags.map((g) => g.note || `${Number(g.lat).toFixed(4)},${Number(g.lng).toFixed(4)}`).join('; ')}]` : ''}`.trim());
+    const notes = [];
+    if (d.leave) notes.push(`${d.leave}${d.half ? ` ½ ${d.half}` : ''}`);
+    if (d.holiday) notes.push(d.holiday);
+    if (d.pending) notes.push(`Leave pending: ${d.pending}`);
+    if (d.schedule) notes.push('Temporary hours');
+    if (d.other_centre) notes.push(`At ${d.other_centre}`);
+    (d.requests || []).forEach((r) => notes.push(`${ATT_REQ[r.kind] || r.kind} – ${(ATT_REQ_ST[r.status] || [r.status])[0]}${r.reason ? `: ${r.reason}` : ''}`));
+    (d.flags || []).forEach((f) => notes.push(String(f).replace(/_/g, ' ')));
+    return { ins: ss.map((s) => rpT(s.in)), outs: ss.map((s) => (s.out ? rpT(s.out) : '—')), lunch, duty, notes,
+      gps: gps ? (d.gps || []).map((g) => `${g.kind === 'in' ? 'In' : 'Out'} ${g.m == null ? '?' : `${g.m} m`}${g.site ? ` ${g.site}` : ''}`) : [],
+      plan: d.plan_start ? `${d.plan_start}–${d.plan_end}` : '' };
+  }
+  const rpSign = (wm) => `${wm ? '<div class="rp-wm">DRAFT – not an official record</div>' : ''}`;
+  function rpPersonSheet(R, p, days, o) {
+    const T = p.totals || {}; const H = p.hours || {};
+    const rows = days.map((d) => { const x = rpParts(d, o.gps); const dt = rpDate(d.date);
+      return `<tr class="${['OFF', 'PH'].includes(d.code) ? 'rp-dim' : ''}"><td class="nw">${esc(rpDL(d.date).slice(0, 6))}</td><td>${RP_WD[dt.getDay()]}</td><td>${rpCode(d.code)}</td><td class="nw">${esc(x.plan)}</td>
+        <td class="nw">${x.ins.map(esc).join('<br>')}</td><td class="nw">${x.outs.map(esc).join('<br>')}</td><td class="n">${rpM(d.worked)}</td><td class="n">${d.break ? d.break : ''}</td>
+        <td class="n ${d.late > 0 ? 'rp-bad' : ''}">${d.late || ''}</td><td class="n ${d.early > 0 ? 'rp-bad' : ''}">${d.early || ''}</td><td class="n">${d.late_out || ''}</td><td class="n">${d.away || ''}</td>
+        <td class="nw">${x.lunch.map(esc).join('<br>')}</td><td>${x.duty.map(esc).join('<br>')}</td>${o.gps ? `<td>${x.gps.map(esc).join('<br>')}</td>` : ''}<td>${x.notes.map(esc).join('<br>')}</td></tr>`; }).join('');
+    const used = [...new Set(days.map((d) => d.code))];
+    return `<section class="sheet rp-sheet">${rpSign(o.wm)}
+      <div class="rp-top"><div><b class="rp-title">Attendance report</b><span>${esc(rpDL(R.from))} – ${esc(rpDL(R.to))}</span></div><div class="rp-co">${esc(p.company || '')}</div></div>
+      <div class="rp-kv"><span>Name <b>${esc(UP(p.name))}</b></span><span>Employee ID <b>${esc(p.employee_id || '—')}</b></span><span>Department <b>${esc(p.department || '—')}</b></span><span>Position <b>${esc(p.position || '—')}</b></span>
+        <span>Centre <b>${esc(p.site || '—')}</b></span><span>Approver <b>${esc(p.approver || 'HR')}</b></span><span>Hours <b>${H.no_fixed ? 'No fixed hours' : `${esc(H.start || '')}–${esc(H.end || '')}`}${H.break ? ` · break ${H.break} min` : ''}${H.from ? ` · ${esc(H.from)}` : ''}</b></span></div>
+      <table class="rp-t"><thead><tr><th>Date</th><th>Day</th><th>Status</th><th>Hours</th><th>Clock in</th><th>Clock out</th><th>Worked</th><th>Break off</th><th>Late (In)</th><th>Early (Out)</th><th>Late (Out)</th><th>Away</th><th>Lunch</th><th>Out on duty</th>${o.gps ? '<th>GPS distance</th>' : ''}<th>Request / notes</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="${o.gps ? 16 : 15}" class="muted">No days in this period.</td></tr>`}</tbody></table>
+      <div class="rp-tot"><span>Days worked <b>${T.days || 0}</b></span><span>Worked <b>${rpM(T.worked) || '0:00'}</b></span><span>Late <b>${T.late_n || 0}× · ${attHM(T.late || 0)}</b></span><span>Early out <b>${T.early_n || 0}× · ${attHM(T.early || 0)}</b></span>
+        <span>Late out <b>${T.late_out_n || 0}× · ${attHM(T.late_out || 0)}</b></span><span>Away <b>${attHM(T.away || 0)}</b></span><span>No clock-in <b>${T.ni || 0}</b></span><span>No clock-out <b>${T.no || 0}</b></span>
+        <span>AL <b>${T.AL || 0}</b></span><span>MC <b>${T.MC || 0}</b></span><span>UPL <b>${T.UPL || 0}</b></span><span>Other leave <b>${T.OL || 0}</b></span><span>Off-day work <b>${T.OT || 0} · ${rpM(T.OT_min) || '0:00'}</b></span></div>
+      <div class="rp-legend">${used.map((k) => `${rpCode(k)} ${esc(RP_CODES[k]?.[0] || k)}`).join(' &nbsp; ')} &nbsp; · Times in minutes unless h:mm.</div>
+      <div class="rp-signs"><div>Employee signature &amp; date</div><div>Verified by HR &amp; date</div></div>
+      <div class="rp-foot"><span>Printed by ${esc(R.printed_by || '')} · ${esc(new Date().toLocaleString('en-GB'))}</span><span>MyEden Group CMS</span></div></section>`;
+  }
+  const rpChunk = (a, n) => { const out = []; for (let i = 0; i < a.length; i += n) out.push(a.slice(i, i + n)); return out.length ? out : [[]]; };
+  const rpDates = (R) => { const out = []; for (let d = rpDate(R.from); d <= rpDate(R.to); d.setDate(d.getDate() + 1)) out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`); return out; };
+  const rpHead = (R, title, extra) => `<div class="rp-top"><div><b class="rp-title">${esc(title)}</b><span>${esc(rpDL(R.from))} – ${esc(rpDL(R.to))}${extra ? ` · ${esc(extra)}` : ''}</span></div><div class="rp-co">MyEden Group</div></div>`;
+  const rpFoot = (R, i, n) => `<div class="rp-foot"><span>Printed by ${esc(R.printed_by || '')} · ${esc(new Date().toLocaleString('en-GB'))}</span><span>Page ${i + 1} of ${n}</span></div>`;
+  const rpLegendAll = () => `<div class="rp-legend">${Object.keys(RP_CODES).map((k) => `${rpCode(k)} ${esc(RP_CODES[k][0])}`).join(' &nbsp; ')}</div>`;
+  function rpGridSheets(R, people, o) {
+    const dates = rpDates(R).slice(0, 62); const parts = rpChunk(people, 22);
+    return parts.map((ch, i) => `<section class="sheet rp-sheet rp-grid">${rpSign(o.wm)}${rpHead(R, 'Attendance · monthly grid', o.label)}
+      <table class="rp-t rp-g"><thead><tr><th class="nm">Name</th>${dates.map((d) => `<th>${rpDate(d).getDate()}<br><small>${RP_WD[rpDate(d).getDay()][0]}</small></th>`).join('')}<th>Late</th><th>Early</th><th>NI</th><th>NO</th><th>AL</th><th>MC</th><th>UPL</th><th>OL</th><th>OT</th><th>Worked</th></tr></thead>
+      <tbody>${ch.map((p) => { const m = {}; p.days.forEach((d) => { m[d.date] = d; }); const T = p.totals;
+        return `<tr><td class="nm">${esc(UP(p.name))}</td>${dates.map((d) => { const x = m[d]; if (!x) return '<td></td>'; const c = RP_CODES[x.code] || ['', 'FFFFFF', '111']; return `<td class="gc" style="background:#${c[1]};color:#${c[2]}" title="${esc(c[0])}">${esc(x.code === 'OFF' ? '' : x.code)}</td>`; }).join('')}
+          <td class="n">${T.late_n || ''}</td><td class="n">${T.early_n || ''}</td><td class="n">${T.ni || ''}</td><td class="n">${T.no || ''}</td><td class="n">${T.AL || ''}</td><td class="n">${T.MC || ''}</td><td class="n">${T.UPL || ''}</td><td class="n">${T.OL || ''}</td><td class="n">${T.OT || ''}</td><td class="n">${rpM(T.worked)}</td></tr>`; }).join('') || '<tr><td class="muted">No one matches.</td></tr>'}</tbody></table>
+      ${rpLegendAll()}${rpFoot(R, i, parts.length)}</section>`);
+  }
+  function rpDailyRows(people, dayOk) { const rows = []; people.forEach((p) => p.days.forEach((d) => { if (dayOk(d)) rows.push([p, d]); })); rows.sort((a, b) => (a[1].date < b[1].date ? -1 : a[1].date > b[1].date ? 1 : String(a[0].name).localeCompare(b[0].name))); return rows; }
+  function rpDailySheets(R, rows, o) {
+    const parts = rpChunk(rows, 26);
+    return parts.map((ch, i) => `<section class="sheet rp-sheet">${rpSign(o.wm)}${rpHead(R, 'Attendance · daily details', o.label)}
+      <table class="rp-t"><thead><tr><th>Date</th><th>Name</th><th>Centre</th><th>Status</th><th>Clock in</th><th>Clock out</th><th>Worked</th><th>Late (In)</th><th>Early (Out)</th><th>Late (Out)</th><th>Away</th><th>Out on duty</th>${o.gps ? '<th>GPS</th>' : ''}<th>Request / notes</th></tr></thead>
+      <tbody>${ch.map(([p, d]) => { const x = rpParts(d, o.gps); return `<tr><td class="nw">${esc(rpDL(d.date).slice(0, 6))} ${RP_WD[rpDate(d.date).getDay()]}</td><td>${esc(UP(p.name))}</td><td>${esc(p.site || '')}</td><td>${rpCode(d.code)}</td>
+        <td class="nw">${x.ins.map(esc).join('<br>')}</td><td class="nw">${x.outs.map(esc).join('<br>')}</td><td class="n">${rpM(d.worked)}</td><td class="n">${d.late || ''}</td><td class="n">${d.early || ''}</td><td class="n">${d.late_out || ''}</td><td class="n">${d.away || ''}</td>
+        <td>${x.duty.map(esc).join('<br>')}</td>${o.gps ? `<td>${x.gps.map(esc).join('<br>')}</td>` : ''}<td>${x.notes.map(esc).join('<br>')}</td></tr>`; }).join('') || `<tr><td colspan="14" class="muted">Nothing matches.</td></tr>`}</tbody></table>
+      ${rpFoot(R, i, parts.length)}</section>`);
+  }
+  const RP_SUM_COLS = [['Days', (T) => T.days || 0], ['Worked', (T) => rpM(T.worked) || '0:00'], ['Late ×', (T) => T.late_n || 0], ['Late min', (T) => T.late || 0], ['Early ×', (T) => T.early_n || 0], ['Early min', (T) => T.early || 0],
+    ['Late out ×', (T) => T.late_out_n || 0], ['Late out min', (T) => T.late_out || 0], ['Away min', (T) => T.away || 0], ['No clock-in', (T) => T.ni || 0], ['No clock-out', (T) => T.no || 0], ['Excused', (T) => T.excused || 0],
+    ['AL', (T) => T.AL || 0], ['MC', (T) => T.MC || 0], ['UPL', (T) => T.UPL || 0], ['Other leave', (T) => T.OL || 0], ['Pending', (T) => T.pending || 0], ['Off-day work', (T) => T.OT || 0], ['Off-day h', (T) => rpM(T.OT_min) || '']];
+  function rpSummarySheets(R, people, o) {
+    const parts = rpChunk(people, 26);
+    return parts.map((ch, i) => `<section class="sheet rp-sheet">${rpSign(o.wm)}${rpHead(R, 'Attendance · summary', o.label)}
+      <table class="rp-t"><thead><tr><th>Name</th><th>ID</th><th>Centre</th>${RP_SUM_COLS.map(([l]) => `<th>${esc(l)}</th>`).join('')}</tr></thead>
+      <tbody>${ch.map((p) => `<tr><td>${esc(UP(p.name))}</td><td>${esc(p.employee_id || '')}</td><td>${esc(p.site || '')}</td>${RP_SUM_COLS.map(([, f]) => `<td class="n">${esc(String(f(p.totals || {})))}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="22" class="muted">No one matches.</td></tr>'}</tbody></table>
+      ${rpFoot(R, i, parts.length)}</section>`);
+  }
+  async function rpLib(name, src) {
+    if (window[name]) return window[name];
+    await new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Could not load the export library. Check the internet connection.')); document.head.appendChild(s); });
+    if (!window[name]) throw new Error('The export library did not load.');
+    return window[name];
+  }
+  async function rpPdf(sheets, filename) {
+    const h2p = await rpLib('html2pdf', 'https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.2/dist/html2pdf.bundle.min.js');
+    // the off-screen position sits on a wrapper: html2pdf copies the element it is given, so the copy must not carry it
+    const box = document.createElement('div'); box.className = 'rp-pdf'; box.innerHTML = `<div class="rp-pdf-in">${sheets.join('')}</div>`; document.body.appendChild(box);
+    try {
+      await h2p().set({ margin: 0, filename, image: { type: 'jpeg', quality: 0.95 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }, pagebreak: { mode: ['css', 'legacy'], after: '.rp-sheet' } }).from(box.firstElementChild).save();
+    } finally { box.remove(); }
+  }
+  async function rpExcel(R, view, people, dayOk, o) {
+    const EX = await rpLib('ExcelJS', 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js');
+    const wb = new EX.Workbook(); wb.creator = 'MyEden Group CMS'; wb.created = new Date();
+    const NAVY = 'FF13294B'; const fill = (hex) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb: `FF${hex}` } });
+    const head = (ws, row) => { const r = ws.getRow(row); r.eachCell((c) => { c.fill = fill(NAVY.slice(2)); c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true }; }); r.height = 30; };
+    const title = (ws, t, sub) => { ws.getCell('A1').value = t; ws.getCell('A1').font = { bold: true, size: 14, color: { argb: NAVY } }; ws.getCell('A2').value = sub; ws.getCell('A2').font = { color: { argb: 'FF555555' } }; };
+    const setup = (ws) => { ws.pageSetup = { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 } }; };
+    const codeCell = (c, k) => { const x = RP_CODES[k]; if (!x) return; c.value = k === 'OFF' ? '' : k; c.fill = fill(x[1]); c.font = { color: { argb: `FF${x[2]}` }, bold: true }; c.alignment = { horizontal: 'center' }; };
+    const period = `${rpDL(R.from)} – ${rpDL(R.to)}${o.label ? ` · ${o.label}` : ''}`;
+    const used = new Set(); const safe = (n) => { let s = String(n || 'Sheet').replace(/[\\/?*[\]:]/g, ' ').slice(0, 28).trim() || 'Sheet'; let t = s; let i = 2; while (used.has(t.toLowerCase())) t = `${s.slice(0, 25)} ${i++}`; used.add(t.toLowerCase()); return t; };
+    // summary (always first)
+    { const ws = wb.addWorksheet(safe('Summary')); title(ws, 'Attendance · summary', period);
+      ws.addRow([]); ws.addRow(['Name', 'Employee ID', 'Centre', 'Company', ...RP_SUM_COLS.map(([l]) => l)]); head(ws, 4);
+      people.forEach((p) => ws.addRow([UP(p.name), p.employee_id || '', p.site || '', p.company || '', ...RP_SUM_COLS.map(([, f]) => f(p.totals || {}))]));
+      ws.columns.forEach((c, i) => { c.width = i === 0 ? 30 : i < 4 ? 16 : 10; }); ws.views = [{ state: 'frozen', ySplit: 4, xSplit: 1 }]; setup(ws); }
+    if (view === 'grid') {
+      const dates = rpDates(R); const ws = wb.addWorksheet(safe('Grid')); title(ws, 'Attendance · monthly grid', period); ws.addRow([]);
+      ws.addRow(['Name', ...dates.map((d) => `${rpDate(d).getDate()} ${RP_WD[rpDate(d).getDay()].slice(0, 2)}`), 'Late', 'Early', 'NI', 'NO', 'AL', 'MC', 'UPL', 'OL', 'OT', 'Worked']); head(ws, 4);
+      people.forEach((p) => { const m = {}; p.days.forEach((d) => { m[d.date] = d; }); const T = p.totals;
+        const r = ws.addRow([UP(p.name), ...dates.map(() => ''), T.late_n || 0, T.early_n || 0, T.ni || 0, T.no || 0, T.AL || 0, T.MC || 0, T.UPL || 0, T.OL || 0, T.OT || 0, rpM(T.worked)]);
+        dates.forEach((d, i) => { if (m[d]) codeCell(r.getCell(i + 2), m[d].code); }); });
+      ws.columns.forEach((c, i) => { c.width = i === 0 ? 28 : i <= dates.length ? 4.6 : 7; }); ws.views = [{ state: 'frozen', ySplit: 4, xSplit: 1 }]; setup(ws);
+    } else if (view === 'daily') {
+      const ws = wb.addWorksheet(safe('Daily details')); title(ws, 'Attendance · daily details', period); ws.addRow([]);
+      ws.addRow(['Date', 'Day', 'Name', 'Employee ID', 'Centre', 'Status', 'Clock in', 'Clock out', 'Worked', 'Late (In) min', 'Early (Out) min', 'Late (Out) min', 'Away min', 'Lunch', 'Out on duty', ...(o.gps ? ['GPS distance'] : []), 'Request / notes']); head(ws, 4);
+      rpDailyRows(people, dayOk).forEach(([p, d]) => { const x = rpParts(d, o.gps);
+        const r = ws.addRow([rpDate(d.date), RP_WD[rpDate(d.date).getDay()], UP(p.name), p.employee_id || '', p.site || '', d.code, x.ins.join('\n'), x.outs.join('\n'), rpM(d.worked), d.late || null, d.early || null, d.late_out || null, d.away || null, x.lunch.join('\n'), x.duty.join('\n'), ...(o.gps ? [x.gps.join('\n')] : []), x.notes.join('\n')]);
+        r.getCell(1).numFmt = 'dd mmm yyyy'; codeCell(r.getCell(6), d.code); r.getCell(6).value = d.code; r.alignment = { vertical: 'top', wrapText: true }; });
+      ws.columns.forEach((c, i) => { c.width = [12, 6, 28, 12, 18, 7, 9, 9, 8, 9, 9, 9, 8, 14, 30][i] || 40; }); ws.views = [{ state: 'frozen', ySplit: 4, xSplit: 3 }]; setup(ws);
+    } else if (view === 'person') {
+      people.forEach((p) => { const ws = wb.addWorksheet(safe(UP(p.name))); const H = p.hours || {}; const T = p.totals || {};
+        title(ws, `Attendance report · ${UP(p.name)}`, period);
+        ws.addRow([`Employee ID: ${p.employee_id || '—'}   Company: ${p.company || '—'}   Department: ${p.department || '—'}   Position: ${p.position || '—'}`]);
+        ws.addRow([`Centre: ${p.site || '—'}   Approver: ${p.approver || 'HR'}   Hours: ${H.no_fixed ? 'No fixed hours' : `${H.start || ''}–${H.end || ''}`}${H.break ? ` · break ${H.break} min` : ''}`]);
+        ws.addRow([]);
+        ws.addRow(['Date', 'Day', 'Status', 'Hours', 'Clock in', 'Clock out', 'Worked', 'Break off (min)', 'Late (In) min', 'Early (Out) min', 'Late (Out) min', 'Away min', 'Lunch', 'Out on duty', ...(o.gps ? ['GPS distance'] : []), 'Request / notes']); head(ws, 6);
+        p.days.filter(dayOk).forEach((d) => { const x = rpParts(d, o.gps);
+          const r = ws.addRow([rpDate(d.date), RP_WD[rpDate(d.date).getDay()], d.code, x.plan, x.ins.join('\n'), x.outs.join('\n'), rpM(d.worked), d.break || null, d.late || null, d.early || null, d.late_out || null, d.away || null, x.lunch.join('\n'), x.duty.join('\n'), ...(o.gps ? [x.gps.join('\n')] : []), x.notes.join('\n')]);
+          r.getCell(1).numFmt = 'dd mmm'; codeCell(r.getCell(3), d.code); r.getCell(3).value = d.code; r.alignment = { vertical: 'top', wrapText: true };
+          if (d.late > 0) r.getCell(9).font = { color: { argb: 'FFB71C1C' }, bold: true }; if (d.early > 0) r.getCell(10).font = { color: { argb: 'FFB71C1C' }, bold: true }; });
+        ws.addRow([]);
+        const t = ws.addRow([`Totals — days worked ${T.days || 0} · worked ${rpM(T.worked) || '0:00'} · late ${T.late_n || 0}× ${T.late || 0} min · early out ${T.early_n || 0}× ${T.early || 0} min · late out ${T.late_out_n || 0}× ${T.late_out || 0} min · away ${T.away || 0} min · no clock-in ${T.ni || 0} · no clock-out ${T.no || 0} · AL ${T.AL || 0} · MC ${T.MC || 0} · UPL ${T.UPL || 0} · other leave ${T.OL || 0} · off-day work ${T.OT || 0}`]);
+        t.font = { bold: true };
+        ws.addRow([]); ws.addRow(['Employee signature & date:', '', '', '', '', '', 'Verified by HR & date:']);
+        ws.columns.forEach((c, i) => { c.width = [9, 6, 7, 12, 9, 9, 8, 8, 8, 8, 8, 8, 14, 30][i] || 34; }); ws.views = [{ state: 'frozen', ySplit: 6, xSplit: 1 }]; setup(ws); });
+    }
+    { const ws = wb.addWorksheet(safe('Legend')); ws.addRow(['Code', 'Meaning']); head(ws, 1); Object.entries(RP_CODES).forEach(([k, v]) => { const r = ws.addRow([k, v[0]]); codeCell(r.getCell(1), k); r.getCell(1).value = k; }); ws.getColumn(1).width = 8; ws.getColumn(2).width = 32; }
+    const buf = await wb.xlsx.writeBuffer();
+    return new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+  const rpMonthStart = () => { const t = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kuala_Lumpur' })); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-01`; };
+  const rpToday = () => { const t = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kuala_Lumpur' })); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
+  // mode: 'hr' (Attendance › Reports), 'pic' (centre PIC, own centres), 'self' (My report, view-only with a DRAFT watermark unless allowed to download)
+  async function attReports(body, mode) {
+    const self = mode === 'self';
+    const f = { from: rpMonthStart(), to: rpToday(), view: 'person', q: '', site: '', co: '', st: new Set(), only: false, gps: false };
+    let R = null;
+    body.innerHTML = `<section class="card rp-ui no-print">
+        <div class="toolbar rp-bar">
+          <label class="rp-lb">From <input type="date" id="rp-from" value="${f.from}"></label><label class="rp-lb">To <input type="date" id="rp-to" value="${f.to}"></label>
+          <div class="seg"><button type="button" data-mo="0">This month</button><button type="button" data-mo="-1">Last month</button></div>
+          <button type="button" class="btn primary" id="rp-load">${icon('search')}Show</button>
+        </div>
+        ${self ? '' : `<div class="toolbar"><label class="search-in">${icon('search')}<input id="rp-q" type="search" placeholder="Name or Employee ID" aria-label="Name"></label>
+          <select id="rp-site" aria-label="Centre"><option value="">All centres</option></select><select id="rp-co" aria-label="Company"><option value="">All companies</option></select>
+          <div class="seg" id="rp-view">${[['person', 'Per person'], ['grid', 'Monthly grid'], ['daily', 'Daily details'], ['summary', 'Summary']].map(([k, l]) => `<button type="button" data-view="${k}" class="${k === f.view ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+          <div class="rp-chips" id="rp-chips"></div>`}
+        <div class="toolbar rp-opts">${self ? '' : '<label class="chk"><input type="checkbox" id="rp-only"> Only the matching days</label>'}<label class="chk"><input type="checkbox" id="rp-gps"> GPS distance</label>
+          <span class="grow"></span><span id="rp-acts"></span></div>
+        <p class="muted small" id="rp-note">${self ? 'Your own attendance, as recorded. This copy is not an official record.' : mode === 'pic' ? 'People at your centres only.' : 'Choose the period and press Show. Up to three months at a time.'}</p>
+      </section><div id="rp-out" class="doc-scroll"></div>`;
+    const out = $('#rp-out', body);
+    const nameOk = (p) => { const t = f.q.trim().toLowerCase(); return (!t || `${p.name} ${p.employee_id || ''}`.toLowerCase().includes(t)) && (!f.site || p.site_id === f.site) && (!f.co || p.company === f.co); };
+    const preds = () => RP_FILTERS.filter(([k]) => f.st.has(k)).map((x) => x[2]);
+    const dayMatch = (d) => { const P = preds(); return !P.length || P.some((g) => g(d)); };
+    const people = () => (R?.people || []).filter(nameOk).filter((p) => !f.st.size || p.days.some(dayMatch));
+    const dayOk = (d) => (!f.st.size || (!f.only && f.view !== 'daily')) ? true : dayMatch(d);
+    const label = () => [f.site && (R.sites || []).find((s) => s.id === f.site)?.name, f.co, f.st.size ? RP_FILTERS.filter(([k]) => f.st.has(k)).map((x) => x[1]).join(', ') : ''].filter(Boolean).join(' · ');
+    const canDl = () => !self || !!R?.can_download;
+    const sheets = () => { const P = people(); const o = { gps: f.gps, wm: self, label: label() };
+      if (f.view === 'grid') return rpGridSheets(R, P, o);
+      if (f.view === 'daily') return rpDailySheets(R, rpDailyRows(P, dayMatch), o);
+      if (f.view === 'summary') return rpSummarySheets(R, P, o);
+      return P.length ? P.map((p) => rpPersonSheet(R, p, p.days.filter(dayOk), o)) : ['<div class="empty"><p class="muted">No one matches these filters.</p></div>']; };
+    const fname = (ext) => `Attendance-${self ? 'My-report' : f.view}-${R.from}_to_${R.to}${f.site ? `-${((R.sites || []).find((s) => s.id === f.site)?.name || '').replace(/[^A-Za-z0-9]+/g, '-')}` : ''}.${ext}`;
+    const draw = () => {
+      if (!R) return;
+      const P = people();
+      if (!self) {
+        const all = (R.people || []).filter(nameOk);
+        $('#rp-chips', body).innerHTML = RP_FILTERS.map(([k, l, g]) => { const n = all.filter((p) => p.days.some(g)).length; return `<button type="button" class="rp-chip ${f.st.has(k) ? 'on' : ''}" data-st="${k}">${esc(l)} <span>${n}</span></button>`; }).join('')
+          + (f.st.size ? '<button type="button" class="btn sm ghost" data-st="">Clear</button>' : '');
+        $$('[data-st]', body).forEach((b) => b.addEventListener('click', () => { const k = b.dataset.st; if (!k) f.st.clear(); else if (f.st.has(k)) f.st.delete(k); else f.st.add(k); draw(); }));
+      }
+      $('#rp-acts', body).innerHTML = canDl() ? `${self ? '' : `<button type="button" class="btn sm" id="rp-xls">${icon('download')}Excel</button>`}<button type="button" class="btn sm" id="rp-print">${icon('file')}Print view</button><button type="button" class="btn sm primary" id="rp-pdf">${icon('download')}Download PDF</button>`
+        : '<span class="tag xs">View only</span>';
+      $('#rp-note', body).textContent = self ? (canDl() ? 'Your own attendance, as recorded. The copy you download or print carries the DRAFT mark: it is not an official record (ask HR for one).' : 'View only. Your own attendance, as recorded; this is not an official record. Ask HR if you need a copy.')
+        : `${P.length} of ${(R.people || []).length} people${R.mode === 'test' ? ' · test run: only testers have clock-ins' : ''}${mode === 'pic' ? ' · your centres only' : ''}.`;
+      out.innerHTML = `<div class="print-doc rp-preview ${canDl() ? '' : 'rp-noprint'}">${sheets().join('')}</div>`;
+      $('#rp-xls', body)?.addEventListener('click', async (e) => { const b = e.currentTarget; b.disabled = true; try { download(fname('xlsx'), await rpExcel(R, f.view, P, dayOk, { gps: f.gps, label: label() })); } catch (x) { toast(x.message, 'err'); } b.disabled = false; });
+      $('#rp-print', body)?.addEventListener('click', () => docOverlay(fname('pdf').replace(/\.pdf$/, ''), sheets()));
+      $('#rp-pdf', body)?.addEventListener('click', async (e) => { const b = e.currentTarget; b.disabled = true; b.classList.add('busy'); try { await rpPdf(sheets(), fname('pdf')); } catch (x) { toast(x.message, 'err'); } b.disabled = false; b.classList.remove('busy'); });
+    };
+    const load = async () => {
+      f.from = $('#rp-from', body).value; f.to = $('#rp-to', body).value;
+      if (!f.from || !f.to || f.to < f.from) { toast('Choose the period.', 'err'); return; }
+      out.innerHTML = loading();
+      try { R = self ? await API.rpc('cms_att_my_report', { p_from: f.from, p_to: f.to }) : await API.rpc('cms_att_report', { p_from: f.from, p_to: f.to, p_people: null, p_site: null, p_company: null }); }
+      catch (x) { out.innerHTML = errorCard(x.message); return; }
+      if (!self) {
+        const ss = $('#rp-site', body); ss.innerHTML = `<option value="">All centres</option>${(R.sites || []).map((s) => `<option value="${esc(s.id)}" ${s.id === f.site ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}`;
+        const cos = [...new Set((R.people || []).map((p) => p.company).filter(Boolean))].sort();
+        $('#rp-co', body).innerHTML = `<option value="">All companies</option>${cos.map((c) => `<option ${c === f.co ? 'selected' : ''}>${esc(c)}</option>`).join('')}`;
+      }
+      draw();
+    };
+    $$('[data-mo]', body).forEach((b) => b.addEventListener('click', () => { const s = rpDate(rpMonthStart()); s.setMonth(s.getMonth() + Number(b.dataset.mo)); const e = new Date(s); e.setMonth(e.getMonth() + 1); e.setDate(0);
+      const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; $('#rp-from', body).value = iso(s); $('#rp-to', body).value = b.dataset.mo === '0' ? rpToday() : iso(e); load(); }));
+    $('#rp-load', body).addEventListener('click', load);
+    $('#rp-q', body)?.addEventListener('input', (e) => { f.q = e.target.value; draw(); });
+    $('#rp-site', body)?.addEventListener('change', (e) => { f.site = e.target.value; draw(); });
+    $('#rp-co', body)?.addEventListener('change', (e) => { f.co = e.target.value; draw(); });
+    $$('[data-view]', body).forEach((b) => b.addEventListener('click', () => { f.view = b.dataset.view; $$('[data-view]', body).forEach((x) => x.classList.toggle('on', x === b)); draw(); }));
+    $('#rp-only', body)?.addEventListener('change', (e) => { f.only = e.target.checked; draw(); });
+    $('#rp-gps', body).addEventListener('change', (e) => { f.gps = e.target.checked; draw(); });
+    await load();
+  }
+  const ATT_TABS = [['board', 'Live board'], ['records', 'Records'], ['corrections', 'Corrections'], ['requests', 'Late & early requests'], ['phones', 'Phones'], ['sites', 'Centres & hours'], ['people', 'People'], ['reports', 'Reports'], ['payroll', 'To payroll'], ['settings', 'Settings']];
   async function attendancePage(item, el) {
     const q = new URLSearchParams(location.hash.split('?')[1] || '');
     const tab = ATT_TABS.some((t) => t[0] === q.get('tab')) ? q.get('tab') : 'board';
@@ -7068,6 +7339,7 @@
       else if (tab === 'phones') await attPhones(body, canE);
       else if (tab === 'sites') await attSites(body, canE);
       else if (tab === 'people') await attPeople(body, canE, canA);
+      else if (tab === 'reports') await attReports(body, 'hr');
       else if (tab === 'payroll') await attPayroll(body, q, go);
       else if (tab === 'settings') await attSettings(body);
     } catch (e) { body.innerHTML = errorCard(e.message); wireRetry(el); }

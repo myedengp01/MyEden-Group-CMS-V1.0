@@ -16,7 +16,7 @@ into that release and this entry is updated with the version and how it was impl
 | PRI-009 | 2026-10-22 | HR letters: when a letter is chosen for a person, show that person's facts for that letter type beside the draft (e.g. confirmation / increment: start date, probation end / confirmation due, extensions; resignation: notice period, last day, leave balance) | **Built in v2026.10.22-14:45** |
 | PRI-010 | 2026-10-22 | Switch-over rule: forms, MyPayroll and the CMS run side by side on the same data until confirmed stable; only then are staff redirected to the CMS for all transactions; MEG-EAF V2 applicant and HR system move into the CMS in a later phase | Step B built in v2026.10.22-15:05 (banner + Sync Check); switch-over waits for CLC |
 | PRI-011 | 2026-10-22 | One page per employee with everything about them: personal details, passport-size photo from the MEG-EAF application, IC (front / back) photos, passport, and all other details | **Built in v2026.10.25-23:20** |
-| PRI-012 | 2026-10-29 | Attendance app in the CMS: staff clock in / out on the phone with geo location (centre geofence), attendance records feed payroll (overtime, part-time hours, unpaid absence, allowances) | Decided 2026-12-23; **phase A1 built in v2026.12.23-22:35**, **A2a built in v2026.12.24-15:30**, main switch, dashboard card, **A3 built in v2026.12.27-13:30**, **B built in v2026.12.29-12:15**, **C1 alarms built in v2026.12.29-13:58**, **D1 contract hours built in v2026.12.30-09:12**; A2b–A2d to do |
+| PRI-012 | 2026-10-29 | Attendance app in the CMS: staff clock in / out on the phone with geo location (centre geofence), attendance records feed payroll (overtime, part-time hours, unpaid absence, allowances) | Decided 2026-12-23; **phase A1 built in v2026.12.23-22:35**, **A2a built in v2026.12.24-15:30**, main switch, dashboard card, **A3 built in v2026.12.27-13:30**, **B built in v2026.12.29-12:15**, **C1 alarms built in v2026.12.29-13:58**, **D1 contract hours built in v2026.12.30-09:12**, **E1 dashboard card + reports built in v2026.12.30-10:56**; A2b–A2d to do |
 | PRI-013 | 2026-11-02 | Pay calculation methods recorded (daily / calendar-day / hourly rates, unpaid leave, overtime, rest day, public holiday, AL payout and buy-back, notice in lieu, leave entitlements, statutory) with 8 open points to decide; idea: a "How pay is worked out" page in the CMS | Recorded — waiting for CLC's decisions on the open points |
 | PRI-014 | 2026-11-03 | Sick leave (EA s.60F): the upgraded quantum (14 → 18 → 22; part time 10 → 13 → 15 from 2027) applies to the whole calendar year in which the 2-year or 5-year service mark is crossed, from 1 January; no proration in the year of joining | **Built in v2026.11.03-17:55** |
 | PRI-020 | 2026-11-07 | Retire the form apps' own sign-in together: once every form (SCF, OTCF, MTCF, PRFAF, TEC) is made in the CMS and stable, all form apps at once get the CMS notice / redirect and become read-only (F3) | Recorded; waits until all forms are stable in the CMS |
@@ -404,6 +404,14 @@ handbook and printed manuals, name tags, anything else HR/Admin adds (item types
 - Built: `att-push` edge function (web push, VAPID keys made by the function), pg_cron `cms-att-push` every minute, Snooze / Dismiss from the notification
   with a one-time token, in-app ringing (beeps + vibration), local ringing for phones without notifications, personal reminder switch, HR switch and
   snooze defaults. Migration `20261229_cms_attendance_c1_alarms.sql`.
+
+### E1 — dashboard card + attendance reports — built in v2026.12.30-10:56
+- CLC 30 Dec 2026: people on leave, MC, absent, late, no clock-in / out on the HR / admin dashboard (default); attendance reports exportable to Excel and PDF,
+  colour coded; per-person report with clock in / out times, Late (In), Early (Out), Late (Out), lunch out / back, out-on-duty times and places, other-centre
+  clock-ins, GPS distance (default off); HR only, centre PICs for their own centres, directors see all; staff view their own report with a DRAFT watermark,
+  downloadable only with a special permission; print view with a PDF download; filterable by name, centre, late, early, etc.
+- Built: `cms_att_today_summary`, `cms_att_report`, `cms_att_my_report` (+ `private.cms_att_report_person`), special permission
+  `attendance.report_download`, dashboard card, Attendance › Reports (4 views, filters, ExcelJS / html2pdf.js from jsDelivr), My report, Centre report.
 
 ### D1 — clock in / out by contract hours — built in v2026.12.30-09:12
 - CLC 30 Dec 2026: clock in / out times from each person's contract hours unless an admin sets otherwise. Working days Mon–Fri for every staff by default;
