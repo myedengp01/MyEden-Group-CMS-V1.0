@@ -7201,8 +7201,8 @@
     const codeCell = (c, k) => { const x = RP_CODES[k]; if (!x) return; c.value = k === 'OFF' ? '' : k; c.fill = fill(x[1]); c.font = { color: { argb: `FF${x[2]}` }, bold: true }; c.alignment = { horizontal: 'center' }; };
     const period = `${rpDL(R.from)} – ${rpDL(R.to)}${o.label ? ` · ${o.label}` : ''}`;
     const used = new Set(); const safe = (n) => { let s = String(n || 'Sheet').replace(/[\\/?*[\]:]/g, ' ').slice(0, 28).trim() || 'Sheet'; let t = s; let i = 2; while (used.has(t.toLowerCase())) t = `${s.slice(0, 25)} ${i++}`; used.add(t.toLowerCase()); return t; };
-    // summary (always first)
-    { const ws = wb.addWorksheet(safe('Summary')); title(ws, 'Attendance · summary', period);
+    // summary first (the per-person file is just one sheet per person, each with its own totals and colour codes)
+    if (view !== 'person') { const ws = wb.addWorksheet(safe('Summary')); title(ws, 'Attendance · summary', period);
       ws.addRow([]); ws.addRow(['Name', 'Employee ID', 'Centre', 'Company', ...RP_SUM_COLS.map(([l]) => l)]); head(ws, 4);
       people.forEach((p) => ws.addRow([UP(p.name), p.employee_id || '', p.site || '', p.company || '', ...RP_SUM_COLS.map(([, f]) => f(p.totals || {}))]));
       ws.columns.forEach((c, i) => { c.width = i === 0 ? 30 : i < 4 ? 16 : 10; }); ws.views = [{ state: 'frozen', ySplit: 4, xSplit: 1 }]; setup(ws); }
@@ -7221,23 +7221,97 @@
         r.getCell(1).numFmt = 'dd mmm yyyy'; codeCell(r.getCell(6), d.code); r.getCell(6).value = d.code; r.alignment = { vertical: 'top', wrapText: true }; });
       ws.columns.forEach((c, i) => { c.width = [12, 6, 28, 12, 18, 7, 9, 9, 8, 9, 9, 9, 8, 14, 30][i] || 40; }); ws.views = [{ state: 'frozen', ySplit: 4, xSplit: 3 }]; setup(ws);
     } else if (view === 'person') {
-      people.forEach((p) => { const ws = wb.addWorksheet(safe(UP(p.name))); const H = p.hours || {}; const T = p.totals || {};
-        title(ws, `Attendance report · ${UP(p.name)}`, period);
-        ws.addRow([`Employee ID: ${p.employee_id || '—'}   Company: ${p.company || '—'}   Department: ${p.department || '—'}   Position: ${p.position || '—'}`]);
-        ws.addRow([`Centre: ${p.site || '—'}   Approver: ${p.approver || 'HR'}   Hours: ${H.no_fixed ? 'No fixed hours' : `${H.start || ''}–${H.end || ''}`}${H.break ? ` · break ${H.break} min` : ''}`]);
-        ws.addRow([]);
-        ws.addRow(['Date', 'Day', 'Status', 'Hours', 'Clock in', 'Clock out', 'Worked', 'Break off (min)', 'Late (In) min', 'Early (Out) min', 'Late (Out) min', 'Away min', 'Lunch', 'Out on duty', ...(o.gps ? ['GPS distance'] : []), 'Request / notes']); head(ws, 6);
-        p.days.filter(dayOk).forEach((d) => { const x = rpParts(d, o.gps);
-          const r = ws.addRow([rpXD(d.date), RP_WD[rpDate(d.date).getDay()], d.code, x.plan, x.ins.join('\n'), x.outs.join('\n'), rpM(d.worked), d.break || null, d.late || null, d.early || null, d.late_out || null, d.away || null, x.lunch.join('\n'), x.duty.join('\n'), ...(o.gps ? [x.gps.join('\n')] : []), x.notes.join('\n')]);
-          r.getCell(1).numFmt = 'dd mmm'; codeCell(r.getCell(3), d.code); r.getCell(3).value = d.code; r.alignment = { vertical: 'top', wrapText: true };
-          if (d.late > 0) r.getCell(9).font = { color: { argb: 'FFB71C1C' }, bold: true }; if (d.early > 0) r.getCell(10).font = { color: { argb: 'FFB71C1C' }, bold: true }; });
-        ws.addRow([]);
-        const t = ws.addRow([`Totals — days worked ${T.days || 0} · worked ${rpM(T.worked) || '0:00'} · late ${T.late_n || 0}× ${T.late || 0} min · early out ${T.early_n || 0}× ${T.early || 0} min · late out ${T.late_out_n || 0}× ${T.late_out || 0} min · away ${T.away || 0} min · no clock-in ${T.ni || 0} · no clock-out ${T.no || 0} · AL ${T.AL || 0} · MC ${T.MC || 0} · UPL ${T.UPL || 0} · other leave ${T.OL || 0} · off-day work ${T.OT || 0}`]);
-        t.font = { bold: true };
-        ws.addRow([]); ws.addRow(['Employee signature & date:', '', '', '', '', '', 'Verified by HR & date:']);
-        ws.columns.forEach((c, i) => { c.width = [9, 6, 7, 12, 9, 9, 8, 8, 8, 8, 8, 8, 14, 30][i] || 34; }); ws.views = [{ state: 'frozen', ySplit: 6, xSplit: 1 }]; setup(ws); });
+      // one sheet per person, laid out like the approved sample (30 Dec 2026): details block, coloured status words, session columns, month totals, colour codes, sign-off
+      const thin = { style: 'thin', color: { argb: 'FFD0D7E2' } }; const BD = { top: thin, left: thin, bottom: thin, right: thin };
+      const AF = (x = {}) => ({ name: 'Arial', size: 9, ...x });
+      const col = (hex) => ({ argb: `FF${hex}` });
+      const hmx = (m) => { m = Math.round(Number(m) || 0); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min` : `${m} min`; };
+      const dayN = (n) => (n ? `${n} day(s)` : '—');
+      const R0d = rpDate(R.from); const R1d = rpDate(R.to);
+      const whole = R0d.getDate() === 1 && R0d.getMonth() === R1d.getMonth() && R0d.getFullYear() === R1d.getFullYear();
+      const ttl = whole ? R0d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) : `${rpDL(R.from)} – ${rpDL(R.to)}`;
+      const RQW = { pending: 'waiting', approved: 'approved', rejected: 'rejected', cancelled: 'cancelled' };
+      const RQL = { late_in: 'Late clock-in', early_out: 'Early clock-out · leaving for the day', late_out: 'Late clock-out', absent: 'No clock-in', step_out: 'Stepped out' };
+      const status = (d) => { const so = (d.requests || []).some((r) => r.kind === 'step_out');
+        switch (d.code) {
+          case 'P': return so ? 'Present · stepped out' : 'Present';
+          case 'L': case 'LV': return 'Late';
+          case 'E': return d.early > 0 ? 'Left early' : 'Away (not excused)';
+          case 'X': return so ? 'Present · stepped out' : d.late_raw > 0 ? 'Late (excused)' : 'Left early (excused)';
+          case 'NI': return 'No clock-in, no leave';
+          case 'NO': return 'No clock-out';
+          case 'AL': return `Annual leave${d.half ? ` · half day (${d.half})` : ''}`;
+          case 'MC': return `Sick leave (MC)${d.half ? ` · half day (${d.half})` : ''}`;
+          case 'UPL': return `Unpaid leave${d.half ? ` · half day (${d.half})` : ''}`;
+          case 'OL': return `Other leave${d.leave ? ` · ${d.leave}` : ''}`;
+          case 'LP': return `Leave pending${d.pending ? ` · ${d.pending}` : ''}`;
+          case 'PH': return `Public holiday${d.holiday ? ` · ${d.holiday}` : ''}`;
+          case 'OT': return 'Worked (non-working day)';
+          case 'NF': return 'No fixed hours';
+          default: return 'Not a working day'; } };
+      const LEG = [['Present', 'P'], ['Late', 'L'], ['Very late (> 30 min)', 'LV'], ['Left early', 'E'], ['Excused (approved)', 'X'], ['No clock-in (absent)', 'NI'], ['No clock-out', 'NO'], ['Annual leave', 'AL'],
+        ['Sick leave / MC', 'MC'], ['Unpaid leave', 'UPL'], ['Other leave', 'OL'], ['Leave pending', 'LP'], ['Public holiday', 'PH'], ['Not a working day', 'OFF'], ['Worked on a non-working day', 'OT'], ['No fixed hours', 'NF']];
+      people.forEach((p) => {
+        const ws = wb.addWorksheet(safe(UP(p.name)), { views: [{ showGridLines: false }] }); const H = p.hours || {}; const T = p.totals || {};
+        const days = p.days.filter(dayOk);
+        const nS = Math.max(2, ...days.map((d) => (d.sessions || []).length));
+        const HD = ['Date', 'Day', 'Status', 'Hours'];
+        for (let i = 0; i < nS; i++) HD.push(i ? `Clock in (${i + 1})` : 'Clock in', i ? `Clock out (${i + 1})` : 'Clock out');
+        const cW = HD.length + 1; // Worked
+        HD.push('Worked', 'Break off', 'Late (In)', 'Early (Out)', 'Late (Out)', 'Away', 'Lunch', 'Out on duty'); if (o.gps) HD.push('GPS distance'); HD.push('Request / notes');
+        const cLate = cW + 2; const cEarly = cW + 3; const cLO = cW + 4; const NC = HD.length;
+        const t1 = ws.getCell('A1'); t1.value = `Attendance report · ${ttl}`; t1.font = { name: 'Arial', size: 14, bold: true, color: col('13294B') };
+        const hrs = H.no_fixed ? 'No fixed hours' : `${H.start || ''}–${H.end || ''}${(H.days || []).length ? ` · ${attDaysTxt2 ? attDaysTxt2(H.days) : ''}` : ''}${H.break ? ` · break ${H.break} min` : ''}`;
+        [['Name', UP(p.name), 'Employee ID', p.employee_id || '—'], ['Company', p.company || '—', 'Centre', p.site || '—'], ['Position', p.position || '—', 'Approver (HOD / PIC)', UP(p.approver) || 'HR'],
+          ['Working hours', hrs, 'Hours from', H.from || '—']].forEach(([a, b, c, d], i) => {
+          const r = 3 + i;
+          ws.getCell(r, 1).value = a; ws.getCell(r, 1).font = AF({ color: col('5C6A82') }); ws.getCell(r, 2).value = b; ws.getCell(r, 2).font = AF({ bold: true }); ws.mergeCells(r, 2, r, 5);
+          ws.getCell(r, 7).value = c; ws.getCell(r, 7).font = AF({ color: col('5C6A82') }); ws.getCell(r, 9).value = d; ws.getCell(r, 9).font = AF({ bold: true }); ws.mergeCells(r, 9, r, 13); });
+        const R0 = 8; const hr = ws.getRow(R0); hr.height = 30;
+        HD.forEach((h, j) => { const c = hr.getCell(j + 1); c.value = h; c.fill = fill('13294B'); c.font = AF({ bold: true, color: col('FFFFFF') }); c.border = BD; c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; });
+        days.forEach((d, i) => {
+          const x = rpParts(d, o.gps); const k = d.code; const ss = d.sessions || []; const r = ws.getRow(R0 + 1 + i);
+          const dim = k === 'OFF' || k === 'PH';
+          const notes = (d.requests || []).map((q) => `${RQL[q.kind] || q.kind}${q.kind === 'step_out' && q.reason ? ` (${q.reason})` : ''} · ${RQW[q.status] || q.status}`);
+          if (k === 'NO') notes.push('Ask for a correction'); if (k === 'OT') notes.push('OT: compare with OTCF');
+          if (d.schedule) notes.push('Temporary hours'); if (d.other_centre) notes.push(`At ${d.other_centre}`); (d.flags || []).forEach((f) => notes.push(String(f).replace(/_/g, ' ')));
+          const vals = [rpXD(d.date), RP_WD[rpDate(d.date).getDay()], status(d), dim || ['AL', 'MC', 'UPL', 'OL'].includes(k) && !d.half ? '—' : (x.plan || '—')];
+          for (let s = 0; s < nS; s++) { const se = ss[s]; vals.push(se ? rpT(se.in) : '', se ? (se.out ? rpT(se.out) : '—') : ''); }
+          const brk = ss.length ? (d.break ? `${d.break} min` : ss.length > 1 ? 'none (gap)' : 'none') : '';
+          vals.push(d.worked ? hmx(d.worked) : '', brk, d.late > 0 ? hmx(d.late) : '', d.early > 0 ? hmx(d.early) : '', d.late_out > 0 ? hmx(d.late_out) : '', d.away > 0 ? hmx(d.away) : '', x.lunch.join('\n'), x.duty.join('\n'));
+          if (o.gps) vals.push(x.gps.join('\n')); vals.push(notes.join('\n'));
+          vals.forEach((v, j) => { const c = r.getCell(j + 1); c.value = v; c.border = BD; c.font = AF(); c.alignment = { horizontal: j === 2 || j >= NC - (o.gps ? 4 : 3) ? 'left' : 'center', vertical: 'middle', wrapText: j === 2 || j >= NC - (o.gps ? 4 : 3) }; });
+          r.getCell(1).numFmt = 'dd mmm'; r.getCell(1).alignment = { horizontal: 'left', vertical: 'middle' };
+          const sc = r.getCell(3); const cc = RP_CODES[k] || RP_CODES.OFF; sc.fill = fill(cc[1]); sc.font = AF({ bold: !dim, color: col(cc[2]) });
+          if (d.late > 0) { const c = r.getCell(cLate); c.fill = fill(RP_CODES[d.late > (R.settings?.late_very_min || 30) ? 'LV' : 'L'][1]); c.font = AF({ bold: true, color: col('E65100') }); r.getCell(5).font = AF({ bold: true, color: col('E65100') }); }
+          if (d.early > 0) { const c = r.getCell(cEarly); c.fill = fill(RP_CODES.E[1]); c.font = AF({ bold: true, color: col('8D6E00') }); const lastOut = 4 + 2 * Math.max(1, ss.length); r.getCell(lastOut).font = AF({ bold: true, color: col('8D6E00') }); }
+          if (d.late_out > 0) r.getCell(cLO).font = AF({ bold: true, color: col('4A148C') });
+          if (k === 'NO') { const lastOut = 4 + 2 * Math.max(1, ss.length); const c = r.getCell(lastOut); c.fill = fill(RP_CODES.NO[1]); c.font = AF({ bold: true, color: col(RP_CODES.NO[2]) }); }
+          if (dim) for (let j = 1; j <= NC; j++) { const c = r.getCell(j); c.fill = fill(cc[1]); c.font = AF({ color: col(k === 'OFF' ? '90A4AE' : cc[2]) }); }
+        });
+        let r = R0 + days.length + 2;
+        ws.getCell(r, 1).value = 'Month totals'; ws.getCell(r, 1).font = { name: 'Arial', size: 11, bold: true, color: col('13294B') };
+        const sums = [['Hours worked', hmx(T.worked), 'P'], ['Late', T.late_n ? `${T.late_n} times · ${hmx(T.late)}` : '—', 'L'], ['Left early', T.early_n ? `${T.early_n} times · ${hmx(T.early)}` : '—', 'E'],
+          ['Late clock-out', T.late_out_n ? `${T.late_out_n} times · ${hmx(T.late_out)}` : '—', 'LP'], ['Away (not excused)', T.away ? hmx(T.away) : '—', 'E'], ['No clock-in', T.ni || '—', 'NI'],
+          ['No clock-out', T.no || '—', 'NO'], ['Annual leave', dayN(T.AL), 'AL'], ['Sick leave / MC', dayN(T.MC), 'MC'], ['Unpaid leave', dayN(T.UPL), 'UPL'],
+          ['Other leave', dayN(T.OL), 'OL'], ['Worked on non-working days', T.OT ? `${T.OT} day(s) · ${hmx(T.OT_min)}` : '—', 'OT']];
+        sums.forEach(([a, b, k], i) => { const rr = r + 1 + Math.floor(i / 2); const cc = i % 2 ? 7 : 1;
+          const c = ws.getCell(rr, cc); c.value = a; c.fill = fill(RP_CODES[k][1]); c.font = AF({ bold: true, color: col(RP_CODES[k][2]) }); c.border = BD; ws.mergeCells(rr, cc, rr, cc + 2);
+          const v = ws.getCell(rr, cc + 3); v.value = b; v.font = AF({ bold: true }); v.border = BD; v.alignment = { horizontal: 'left' }; ws.mergeCells(rr, cc + 3, rr, cc + 5); });
+        r += 2 + Math.ceil(sums.length / 2) + 1;
+        ws.getCell(r, 1).value = 'Colour codes'; ws.getCell(r, 1).font = AF({ bold: true, color: col('13294B') });
+        LEG.forEach(([txt, k], i) => { const rr = r + 1 + Math.floor(i / 5); const cc = 1 + (i % 5) * 3; const c = ws.getCell(rr, cc);
+          c.value = txt; c.fill = fill(RP_CODES[k][1]); c.font = { name: 'Arial', size: 8, bold: true, color: col(RP_CODES[k][2]) }; c.border = BD; ws.mergeCells(rr, cc, rr, cc + 2); });
+        r += 2 + Math.ceil(LEG.length / 5) + 1;
+        ws.getCell(r, 1).value = 'Checked by HR: ____________________   Date: ___________          Staff acknowledgement: ____________________   Date: ___________'; ws.getCell(r, 1).font = AF({ color: col('5C6A82') });
+        const W = [13, 6, 22, 12]; for (let s = 0; s < nS; s++) W.push(9, 9); W.push(11, 10, 9, 9, 9, 8, 13, 26); if (o.gps) W.push(18); W.push(34);
+        W.forEach((w, j) => { ws.getColumn(j + 1).width = w; });
+        ws.views = [{ state: 'frozen', ySplit: R0, xSplit: 0, showGridLines: false }];
+        ws.pageSetup = { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1, margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 } };
+        ws.headerFooter = { oddFooter: `&CMyEden Group CMS · Attendance report (per person) · printed ${new Date().toLocaleString('en-GB')} by ${R.printed_by || ''} · page &P of &N` };
+      });
     }
-    { const ws = wb.addWorksheet(safe('Legend')); ws.addRow(['Code', 'Meaning']); head(ws, 1); Object.entries(RP_CODES).forEach(([k, v]) => { const r = ws.addRow([k, v[0]]); codeCell(r.getCell(1), k); r.getCell(1).value = k; }); ws.getColumn(1).width = 8; ws.getColumn(2).width = 32; }
+    if (view !== 'person') { const ws = wb.addWorksheet(safe('Legend')); ws.addRow(['Code', 'Meaning']); head(ws, 1); Object.entries(RP_CODES).forEach(([k, v]) => { const r = ws.addRow([k, v[0]]); codeCell(r.getCell(1), k); r.getCell(1).value = k; }); ws.getColumn(1).width = 8; ws.getColumn(2).width = 32; }
     const buf = await wb.xlsx.writeBuffer();
     return new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   }
