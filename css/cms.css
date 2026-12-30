@@ -1718,7 +1718,7 @@ th.chk-col, td.chk-col { width: 34px; }
 .att-pay-bar { position: sticky; bottom: 10px; display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 10px 14px; border-radius: 14px; background: var(--card, #fff); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(10,20,40,.12); margin-top: 8px; }
 
 /* PRI-012 B (v2026.12.29): button colours — green normally, light red when late (up to "very late"), red after that */
-.btn.att-btn.tone-green { background: linear-gradient(135deg, #3cb54a, #1f8f33); }
+/* D1 (v2026.12.30): normal = clock in green, clock out orange (the .in / .out colours above) */
 .btn.att-btn.tone-lightred { background: linear-gradient(135deg, #f58a8a, #e25f5f); }
 .btn.att-btn.tone-red { background: linear-gradient(135deg, #e53935, #b71c1c); animation: att-pulse 1.6s ease-in-out infinite; }
 @keyframes att-pulse { 0%, 100% { box-shadow: 0 10px 24px rgba(183,28,28,.25); } 50% { box-shadow: 0 10px 30px rgba(183,28,28,.55); } }
@@ -1751,3 +1751,6 @@ th.chk-col, td.chk-col { width: 34px; }
 .att-ring-btns { display: grid; gap: 10px; margin-top: 18px; }
 .att-ring-btns .btn { min-height: 52px; font-size: 18px; justify-content: center; }
 @media (max-width: 560px) { .att-alarm { grid-template-columns: auto 1fr auto; } .att-alarm .btn, .att-alarm .icon-btn { grid-row: 2; } }
+.att-choose { display: grid; gap: 6px; }
+.att-choose .chk { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.att-sess { display: flex; flex-wrap: wrap; gap: 4px 10px; }

@@ -18,7 +18,7 @@ const cors = {
 };
 const out = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, "Content-Type": "application/json" } });
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
-const KIND: Record<string, string> = { late_in: "Late clock-in", early_out: "Early clock-out", late_out: "Late clock-out", absent: "No clock-in (absence)" };
+const KIND: Record<string, string> = { late_in: "Late clock-in", early_out: "Early clock-out", late_out: "Late clock-out", absent: "No clock-in (absence)", step_out: "Stepped out during working hours (coming back)" };
 const day = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
 const hm = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} h ${m % 60 ? (m % 60) + " min" : ""}`.trim() : `${m} min`);
 const foot = `<p style="color:#888;font-size:12px">MyEden Group CMS · <a href="${CMS}">${CMS}</a></p>`;

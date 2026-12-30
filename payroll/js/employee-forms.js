@@ -23,6 +23,16 @@ function suggestCompany(ref, deptF, companyF) {
 }
 const time5 = (t) => (t ? String(t).slice(0, 5) : '');
 const values = (F) => Object.fromEntries(Object.entries(F).map(([k, f]) => [k, f.getValue()]));
+// working days in the contract (CLC 30 Dec 2026): Mon–Fri unless the contract says otherwise; the CMS clock in / out uses them
+const WD = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [7, 'Sun']];
+function daysField(value) {
+  const days = Array.isArray(value) && value.length ? value.map(Number) : [1, 2, 3, 4, 5];
+  const boxes = WD.map(([n, l]) => { const c = h('input', { type: 'checkbox', value: String(n) }); c.checked = days.includes(n); return h('label', { class: 'check-inline' }, c, ` ${l}`); });
+  const wrap = h('div', { class: 'field span-2' }, 'Working days', h('div', { class: 'day-ticks' }, boxes),
+    h('span', { class: 'small muted' }, 'From the contract (offer letter); Mon–Fri unless it says otherwise. The CMS clock in / out uses these days.'));
+  wrap.getValue = () => boxes.map((b) => b.querySelector('input')).filter((c) => c.checked).map((c) => Number(c.value));
+  return wrap;
+}
 const section = (title, ...kids) => h('fieldset', { class: 'form-section' }, h('legend', {}, title), h('div', { class: 'form-grid' }, kids));
 
 
@@ -228,6 +238,7 @@ export function editEmployment(ctx, ref, employeeId, em, onDone, { companyForNew
     work_from: field('Working hours from', { type: 'time', value: time5(e.work_from) }),
     work_to: field('Working hours to', { type: 'time', value: time5(e.work_to) }),
     meal_hours: field('Meal break (hours)', { type: 'number', step: '0.25', value: e.meal_hours ?? ref.policies.ot_defaults?.meal_break_hours ?? 1 }),
+    work_days: daysField(e.work_days),
     ot_days: field('Working days per month (OT)', { type: 'number', step: '0.5', value: e.ot_days ?? ref.policies.ot_defaults?.working_days_per_month ?? 26 }),
     weekly_hours: field('Weekly hours (part-timers)', { type: 'number', step: '0.5', value: e.weekly_hours, hint: 'Contracted hours. Decide part time / casual for the leave rules (Working hours on the CMS profile).' }),
     ot_multiplier: field('Normal-day OT rate (×)', { type: 'number', step: '0.1', value: e.ot_multiplier ?? ref.policies.ot_defaults?.normal_ot_multiplier ?? 1.5 }),
@@ -243,6 +254,7 @@ export function editEmployment(ctx, ref, employeeId, em, onDone, { companyForNew
     body: h('div', { class: 'form-grid' }, reminder, overrideF, companyF, Object.values(F), leaveBox),
     actions: [{ label: em ? 'Save changes' : 'Add period', primary: true, onClick: async (close) => {
       const v = values(F); if (!v.join_date) { toast('Date joined is required.', 'error'); return false; }
+      if (!v.work_days.length) { toast('Tick at least one working day.', 'error'); return false; }
       const leftStatus = ref.confMeta?.[v.confirmation_status]?.is_active_employment === false;
       if (leftStatus && !v.resigned_date) { toast(`Enter the last working day: the status "${ref.label('confirmation_status', v.confirmation_status)}" means they no longer work here.`, 'error', 6000); return false; }
       if (v.resigned_date && v.resigned_date < v.join_date) { toast('The last working day cannot be before the date joined.', 'error'); return false; }

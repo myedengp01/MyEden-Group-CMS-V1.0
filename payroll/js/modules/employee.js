@@ -148,6 +148,8 @@ export async function render(el, ctx, params, query) {
           ? `Until ${fmtDate(em.notice_until)} (agreed; policy: ${r.weeks} weeks → ${fmtDate(r.noticeEnd)})`
           : `${r.weeks} weeks (${r.days} days) from ${fmtDate(em.resignation_letter_date)} → ${fmtDate(r.noticeEnd)}`;
       }
+      const daysTxt = (d) => { const a = (Array.isArray(d) && d.length ? d : [1, 2, 3, 4, 5]).map(Number); const L = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+        const run = a.every((x, k) => k === 0 || x === a[k - 1] + 1); return run && a.length > 2 ? `${L[a[0]]} – ${L[a[a.length - 1]]}` : a.map((x) => L[x]).join(', '); };
       const hours = em.work_from && em.work_to ? `${String(em.work_from).slice(0, 5)} – ${String(em.work_to).slice(0, 5)}, ${em.meal_hours ?? 1} h meal` : null;
       wrap.append(h('div', { class: 'block' },
         h('div', { class: 'block-head' },
@@ -160,7 +162,7 @@ export async function render(el, ctx, params, query) {
           ['Job status', ref.label('job_status', em.job_status)],
           ['Department', em.department_id ? `${ref.department(em.department_id)?.code} · ${ref.department(em.department_id)?.name}` : null],
           ['Job title', ref.jobTitle(em.job_title_id)?.name], ['Paid by', asgOf(em.id).map((a) => ref.company(a.company_id)?.name).join(', ')],
-          ['Working hours', hours], em.job_status === 'PT' ? ['Weekly hours', em.weekly_hours ? `${em.weekly_hours} h (leave pro-rated)` : 'Not recorded: leave shown at full-time rates'] : null, ['OT basis', `÷ ${em.ot_days ?? 26} days · normal-day OT × ${em.ot_multiplier ?? 1.5}`],
+          ['Working hours', hours], ['Working days', daysTxt(em.work_days)], em.job_status === 'PT' ? ['Weekly hours', em.weekly_hours ? `${em.weekly_hours} h (leave pro-rated)` : 'Not recorded: leave shown at full-time rates'] : null, ['OT basis', `÷ ${em.ot_days ?? 26} days · normal-day OT × ${em.ot_multiplier ?? 1.5}`],
           ['Resignation letter', fmtDate(em.resignation_letter_date)], ['Notice period', notice], ['Last working day', fmtDate(em.resigned_date)],
           em.resigned_date ? ['Reason for leaving', em.leaving_reason ? [ref.label('leaving_reason', em.leaving_reason), em.leaving_note].filter(Boolean).join(' · ') : 'Not recorded'] : null,
           em.rehire_eligibility ? ['Rehire', [rehireLabel(em.rehire_eligibility), em.rehire_note].filter(Boolean).join(' · ')] : null,

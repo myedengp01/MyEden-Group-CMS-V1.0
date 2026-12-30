@@ -407,3 +407,6 @@
 .myp .al-type-list {display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:.6rem 1rem}
 .myp .al-type-list > div {display:flex; flex-direction:column; gap:.2rem}
 .myp .al-type {font-size:.85rem; display:flex; gap:.3rem; align-items:center}
+/* working days in the contract (v2026.12.30) */
+.myp .day-ticks, .myp-modal .day-ticks {display: flex; flex-wrap: wrap; gap: .4rem .9rem; margin: .35rem 0 .15rem;}
+.myp .check-inline, .myp-modal .check-inline {display: inline-flex; align-items: center; gap: .3rem; font-weight: 500;}
