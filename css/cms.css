@@ -1807,3 +1807,4 @@ th.chk-col, td.chk-col { width: 34px; }
 .rp-pp .rp-leg td { font-size: 6pt; font-weight: 700; padding: .3mm .3mm; }
 .rp-pp .rp-signl { margin-top: 3mm !important; color: #5c6a82; font-size: 7pt; display: flex; justify-content: space-between; }
 .rp-pp .rp-foot { margin-top: 3mm !important; }
+.warn-t { color: #b85a0a; font-weight: 700; }

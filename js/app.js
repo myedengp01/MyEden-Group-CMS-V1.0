@@ -6402,6 +6402,7 @@
         const it = q[0];
         try {
           const r = await API.rpc(it.fn, it.params);
+          if (r?.refused) throw new Error(r.message);
           if (r?.request_id) attNotify('request', r.request_id);
           sent += 1;
         } catch (x) {
@@ -6444,6 +6445,7 @@
       : { p_kind: kind, p_lat: loc?.lat ?? null, p_lng: loc?.lng ?? null, p_accuracy: loc?.acc ?? null, p_device: attDevice(), p_reason: reason, p_expected_back: back, p_photo: photo, p_client_at: null };
     try {
       const r = await API.rpc(fn, params);
+      if (r?.refused) throw new Error(r.message); // refused (too far / wrong centre): kept on the server with the GPS location
       if (r?.request_id) attNotify('request', r.request_id);
       return r;
     } catch (e) {
@@ -6881,6 +6883,7 @@
           ${days.map((d) => `<tr><td class="nowrap">${esc(new Date(`${d.date}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' }))}</td><td>${attTag(d)} ${attLate(d)}${d.late_excused ? ` <span class="tag ok xs">late ${attHM(d.late_raw)} excused</span>` : ''}${d.early_min ? ` <span class="tag warn xs">left ${attHM(d.early_min)} early</span>` : ''}${(d.requests || []).some((q) => q.status === 'pending') ? ' <span class="tag xs">request waiting</span>' : ''}</td><td>${attTime(d.first_in)}</td><td>${attTime(d.last_out)}</td>
             <td class="nowrap">${attWorked(d)}${(d.duty || []).length ? `<small class="sub">duty ${attHM(d.duty.reduce((a, x) => a + (x.minutes || 0), 0))}</small>` : ''}</td><td>${d.flagged ? attFlags([...new Set((d.records || []).flatMap((r) => r.flags))]) : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No days yet</td></tr>'}
         </tbody></table></div></section>
+      <div id="ma-refused"></div>
       <section class="card"><div class="card-head"><h3>${icon('file')}Reports</h3></div><div class="btn-row"><a class="btn sm" href="#/me/attendance?view=myreport">My report</a>${D.can_report ? (can('attendance', 'V') ? '<a class="btn sm" href="#/attendance?tab=reports">Attendance reports</a>' : '<a class="btn sm" href="#/me/attendance?view=centre">Centre report</a>') : ''}</div>
         <p class="muted small">My report shows your days with the times, lateness and leave. It is marked DRAFT: it is not an official record.</p></section>
       ${D.corrections.length ? `<section class="card"><div class="card-head"><h3>My corrections</h3></div><div class="table-wrap"><table class="data"><tbody>
@@ -6888,6 +6891,7 @@
           <td><span class="tag ${c.status === 'approved' ? 'ok' : c.status === 'rejected' ? 'bad' : c.status === 'pending' ? 'warn' : ''} xs">${esc(c.status === 'pending' ? 'Waiting' : c.status[0].toUpperCase() + c.status.slice(1))}</span></td>
           <td>${c.status === 'pending' ? `<button type="button" class="btn sm ghost" data-ccancel="${esc(c.id)}">Cancel</button>` : ''}</td></tr>`).join('')}</tbody></table></div></section>` : ''}`;
     const tick = setInterval(() => { const t = $('#ma-time'); if (!t) return clearInterval(tick); t.textContent = fmtTime(new Date()); }, 15000);
+    attMyRefused($('#ma-refused', el));
     const btn = $('#ma-clock', el); const msg = $('#ma-msg', el);
     const say = (t) => { if (msg) msg.textContent = t; };
     btn?.addEventListener('click', async () => {
@@ -7147,7 +7151,8 @@
     }
   }
   function rpNotes(d) {
-    const n = (d.requests || []).map((q) => `${RP_RQL[q.kind] || q.kind}${q.kind === 'step_out' && q.reason ? ` (${q.reason})` : ''} · ${RP_RQW[q.status] || q.status}`);
+    const n = (d.refused || []).map((f) => `Refused ${f.kind === 'out' ? 'clock-out' : 'clock-in'} ${rpT(f.at)}${f.nearest_site ? ` (${f.nearest_m} m from ${f.nearest_site}${f.accuracy_m != null ? `, ±${f.accuracy_m} m` : ''})` : ''}`);
+    n.push(...(d.requests || []).map((q) => `${RP_RQL[q.kind] || q.kind}${q.kind === 'step_out' && q.reason ? ` (${q.reason})` : ''} · ${RP_RQW[q.status] || q.status}`));
     if (d.code === 'NO') n.push('Ask for a correction'); if (d.code === 'OT') n.push('OT: compare with OTCF');
     if (d.schedule) n.push('Temporary hours'); if (d.other_centre) n.push(`At ${d.other_centre}`); (d.flags || []).forEach((f) => n.push(String(f).replace(/_/g, ' ')));
     return n;
@@ -7421,7 +7426,49 @@
     $('#rp-gps', body).addEventListener('change', (e) => { f.gps = e.target.checked; draw(); });
     await load();
   }
-  const ATT_TABS = [['board', 'Live board'], ['records', 'Records'], ['corrections', 'Corrections'], ['requests', 'Late & early requests'], ['phones', 'Phones'], ['sites', 'Centres & hours'], ['people', 'People'], ['reports', 'Reports'], ['payroll', 'To payroll'], ['settings', 'Settings']];
+  // ---------------- refused clock-ins (v2026.12.31): kept with the GPS location as proof
+  const attMapUrl = (lat, lng) => (lat == null || lng == null ? '' : `https://www.google.com/maps/search/?api=1&query=${Number(lat).toFixed(6)},${Number(lng).toFixed(6)}`);
+  const attRefTxt = (f) => `${f.nearest_site ? `${Math.round(f.nearest_m)} m from ${f.nearest_site}` : ''}${f.accuracy_m != null ? ` · phone accuracy ±${Math.round(f.accuracy_m)} m` : ''}`;
+  async function attMyRefused(box) {
+    if (!box) return; let L;
+    try { L = await API.rpc('cms_att_my_refusals', { p_days: 14 }); } catch { return; }
+    if (!box.isConnected || !Array.isArray(L) || !L.length) return;
+    box.innerHTML = `<section class="card"><div class="card-head"><h3>${icon('clock')}Refused clock-ins</h3><span class="muted small">Last 14 days · kept with your location as proof</span></div>
+      ${L.slice(0, 10).map((f) => `<div class="me-item"><div><b>${esc(dtShort(f.at))}</b> · ${f.kind === 'out' ? 'Clock out' : 'Clock in'}<small class="sub">${esc(attRefTxt(f))}</small></div>
+        ${attMapUrl(f.lat, f.lng) ? `<a class="btn sm ghost" href="${attMapUrl(f.lat, f.lng)}" target="_blank" rel="noopener">Map</a>` : ''}</div>`).join('')}
+      <p class="muted small">If you were at your centre, ask the person you report to or HR to record the time for you (a correction).</p></section>`;
+  }
+  async function attRefusals(body, q, go) {
+    const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const to = q.get('to') || rpToday(); const from = q.get('from') || (() => { const d = rpDate(to); d.setDate(d.getDate() - 6); return iso(d); })();
+    body.innerHTML = `<section class="card"><div class="toolbar"><label class="rp-lb">From <input type="date" id="rf-from" value="${esc(from)}"></label><label class="rp-lb">To <input type="date" id="rf-to" value="${esc(to)}"></label>
+        <label class="search-in">${icon('search')}<input id="rf-q" type="search" placeholder="Name or Employee ID" aria-label="Name"></label><span class="grow"></span><button type="button" class="btn sm" id="rf-xls">${icon('download')}Excel</button></div>
+        <p class="muted small">Every clock in / out that was refused because of the location, with the phone's GPS position and accuracy, kept as proof. Open <b>Map</b> to see where the phone was.</p><div id="rf-out">${loading()}</div></section>`;
+    let L = [];
+    try { L = await API.rpc('cms_att_refusals_list', { p_from: from, p_to: to, p_person: null }); } catch (e) { $('#rf-out', body).innerHTML = errorCard(e.message); return; }
+    const shown = () => { const t = ($('#rf-q', body).value || '').trim().toLowerCase(); return L.filter((f) => !t || `${f.name} ${f.employee_id || ''}`.toLowerCase().includes(t)); };
+    const draw = () => { const S = shown();
+      $('#rf-out', body).innerHTML = S.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Nearest centre</th><th>Phone accuracy</th><th>Own centre</th><th>Location</th><th>Phone</th></tr></thead><tbody>
+        ${S.map((f) => `<tr><td class="nowrap">${esc(dtShort(f.at))}${f.sent_later ? ' <span class="tag xs">sent later</span>' : ''}</td><td>${esc(UP(f.name))}<small class="sub">${esc(f.employee_id || '')}</small></td><td>${f.kind === 'out' ? 'Clock out' : 'Clock in'}</td>
+          <td>${esc(f.nearest_site || '—')}<small class="sub">${f.nearest_m != null ? `${Math.round(f.nearest_m)} m (limit ${f.nearest_radius_m || '?'} m)` : ''}${f.nearest_allowed === false ? ' · not allowed there' : ''}</small></td>
+          <td class="${f.accuracy_m > 50 ? 'warn-t' : ''}">${f.accuracy_m != null ? `±${Math.round(f.accuracy_m)} m` : '—'}</td><td>${esc(f.home_site || '—')}<small class="sub">${f.home_m != null ? `${Math.round(f.home_m)} m` : ''}</small></td>
+          <td class="nowrap">${f.lat != null ? `${Number(f.lat).toFixed(6)}, ${Number(f.lng).toFixed(6)} <a class="btn sm ghost" href="${attMapUrl(f.lat, f.lng)}" target="_blank" rel="noopener">Map</a>` : '—'}</td><td><small>${esc(f.device || '')}</small></td></tr>`).join('')}</tbody></table></div>`
+        : '<div class="empty"><p class="muted">No refused clock-ins in this period.</p></div>'; };
+    draw();
+    $('#rf-q', body).addEventListener('input', draw);
+    const reload = () => go({ tab: 'refused', from: $('#rf-from', body).value, to: $('#rf-to', body).value });
+    $('#rf-from', body).addEventListener('change', reload); $('#rf-to', body).addEventListener('change', reload);
+    $('#rf-xls', body).addEventListener('click', async () => {
+      try { if (!window.XLSX) await loadScript('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'); } catch (e) { toast(e.message, 'err'); return; }
+      const rows = shown().map((f) => ({ When: new Date(f.at).toLocaleString('en-GB', { timeZone: 'Asia/Kuala_Lumpur' }), Name: UP(f.name), 'Employee ID': f.employee_id || '', Action: f.kind === 'out' ? 'Clock out' : 'Clock in',
+        'Nearest centre': f.nearest_site || '', 'Distance (m)': f.nearest_m != null ? Math.round(f.nearest_m) : '', 'Limit (m)': f.nearest_radius_m || '', 'Allowed there': f.nearest_allowed === false ? 'No' : 'Yes',
+        'Phone accuracy (m)': f.accuracy_m != null ? Math.round(f.accuracy_m) : '', 'Own centre': f.home_site || '', 'From own centre (m)': f.home_m != null ? Math.round(f.home_m) : '',
+        Latitude: f.lat, Longitude: f.lng, Map: attMapUrl(f.lat, f.lng), Phone: f.device || '', 'Sent later': f.sent_later ? 'Yes' : '', Message: f.message || '' }));
+      const ws = XLSX.utils.json_to_sheet(rows); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Refused clock-ins');
+      XLSX.writeFile(wb, `Refused-clock-ins-${from}_to_${to}.xlsx`);
+    });
+  }
+  const ATT_TABS = [['board', 'Live board'], ['records', 'Records'], ['corrections', 'Corrections'], ['requests', 'Late & early requests'], ['refused', 'Refused clock-ins'], ['phones', 'Phones'], ['sites', 'Centres & hours'], ['people', 'People'], ['reports', 'Reports'], ['payroll', 'To payroll'], ['settings', 'Settings']];
   async function attendancePage(item, el) {
     const q = new URLSearchParams(location.hash.split('?')[1] || '');
     const tab = ATT_TABS.some((t) => t[0] === q.get('tab')) ? q.get('tab') : 'board';
@@ -7445,6 +7492,7 @@
       else if (tab === 'sites') await attSites(body, canE);
       else if (tab === 'people') await attPeople(body, canE, canA);
       else if (tab === 'reports') await attReports(body, 'hr');
+      else if (tab === 'refused') await attRefusals(body, q, go);
       else if (tab === 'payroll') await attPayroll(body, q, go);
       else if (tab === 'settings') await attSettings(body);
     } catch (e) { body.innerHTML = errorCard(e.message); wireRetry(el); }
