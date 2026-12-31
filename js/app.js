@@ -1482,6 +1482,31 @@
     }
     return { row: r, pdf };
   }
+  // Reopen an approved claim (CLC 31 Dec 2026): Admin / Super Admin / Director / HR, never the approver; refused once paid or in payroll
+  const REOPENABLE = ['otcf', 'scf', 'mtcf'];
+  const canReopen = () => isSuper() || (state.access?.roles || []).some((r) => ['admin', 'super_admin', 'director', 'hr'].includes(r?.code || r));
+  async function claimReopen(form, id, row, c) {
+    const isOt = form === 'otcf'; let res = null;
+    const ok = await modal({ title: `Reopen approval · ${row.serial_no || c.serial_no || ''}`, ok: 'Reopen', danger: true,
+      body: `<p class="small">${esc(row.claimant_name || '')} · ${fmtAmt(row)}<br><span class="muted">Approved${c.approved_by_name ? ` by ${esc(c.approved_by_name)}` : ''}${c.approved_at ? ` on ${esc(dtShort(c.approved_at))}` : ''}.</span></p>
+        <fieldset class="fld"><legend>What happens to the claim</legend>
+          <label class="chk"><input type="radio" name="mode" value="waiting" checked> <span>Back to <b>waiting for approval</b> (decided again)</span></label>
+          <label class="chk"><input type="radio" name="mode" value="return"> <span><b>Return to the claimant</b> for changes (they correct it and send it again)</span></label></fieldset>
+        <label class="fld"><span>Reason (the claimant and the approver see this)</span><textarea name="reason" rows="3" maxlength="1000" required class="ta"></textarea></label>
+        <fieldset class="fld"><legend>${isOt ? 'Is the OT already processed for payroll?' : 'Has this claim already been processed for payment or payroll?'}</legend>
+          <label class="chk"><input type="radio" name="pp" value="no"> No</label><label class="chk"><input type="radio" name="pp" value="yes"> Yes</label></fieldset>
+        <p class="muted small">If it has been processed, it cannot be reopened: correct it through payroll instead. The system also refuses if the claim is marked paid${isOt ? ' or its hours are already in payroll' : ''}. The earlier approval and signed PDF are kept in the history.</p>`,
+      onOk: async (f) => {
+        const reason = f.reason.value.trim(); if (!reason) throw new Error('Give the reason for reopening.');
+        const pp = f.pp.value; if (!pp) throw new Error(isOt ? 'Answer: is the OT already processed for payroll?' : 'Answer: has the claim been processed for payment or payroll?');
+        res = await API.rpc('cms_claim_reopen', { p_form: form, p_id: id, p_mode: f.mode.value, p_reason: reason, p_payroll_processed: pp === 'yes' });
+      } });
+    if (!ok || !res) return false;
+    toast(res.mode === 'waiting' ? 'Reopened: back to waiting for approval' : 'Reopened: returned to the claimant for changes');
+    API.sb().functions.invoke('claim-reopen-notify', { body: { id: res.reopen_id } }).catch(() => {});
+    if (res.mode === 'waiting') API.sb().functions.invoke(`${form}-notify`, { body: { event: 'submitted', submission_id: id } }).catch(() => {});
+    return true;
+  }
   const can3 = (module, a, co) => can(module, a) && (!co || isSuper() || (state.access.roles || []).some((r) => !r.companies || r.companies.includes(co)));
 
   async function openClaim(form, id, after) {
@@ -1495,6 +1520,8 @@
           try { d = await API.rpc('cms_claim', { p_form: form, p_id: id }); upKeys(d.claim, 'claimed_by', 'approved_by_name', 'name'); claimantFromRecord(d); } catch (e) { box.innerHTML = `<p class="form-err">${esc(e.message)}</p>`; return; }
           const row = (await loadClaims(form)).find((r) => r.id === id) || {};
           const c = d.claim; const p = d.processing || {}; const fin = d.finance || {};
+          const reopens = REOPENABLE.includes(form) ? await API.rpc('cms_claim_reopens_list', { p_form: form, p_id: id }).catch(() => []) : [];
+          const mayReopen = REOPENABLE.includes(form) && String(c.status || '').toLowerCase() === 'approved' && canReopen() && c.approved_by !== state.user?.id;
           head.textContent = `${row.form_name || form.toUpperCase()} · ${row.serial_no || c.serial_no || ''}`;
           const app = FORM_APP[form];
           const canPro = d.can_edit && row.processing_eligible; const paid = row.payment_status === 'done';
@@ -1507,6 +1534,9 @@
                 <div class="decide-btns">${d.can_return && RETURNABLE.includes(form) ? '<button type="button" class="btn ghost sm" data-act="return">Return for changes</button>' : ''}${form.startsWith('tec') ? '<button type="button" class="btn primary sm" data-act="done">Mark as done</button>' : '<button type="button" class="btn ghost sm" data-act="disapprove">Disapprove</button><button type="button" class="btn primary sm" data-act="approve">Approve</button>'}</div></div>
                 <div class="decide-log" hidden></div>`
               : `<div class="claim-note">${icon('check-circle')}<div><b>Waiting for approval</b><p>${form === 'prfaf' ? `Approve PRFAF requests in ${esc(app)}: approving there also sets up the fund release.` : `Your CMS role does not include approving this form.`}</p></div>${d.app_link ? `<a class="btn primary sm" href="${esc(d.app_link)}" target="_blank" rel="noopener">Review in ${esc(app)}</a>` : ''}</div>`) : ''}
+            ${mayReopen ? `<div class="claim-note">${icon('shield')}<div><b>Approved${c.approved_by_name ? ` by ${esc(c.approved_by_name)}` : ''}${c.approved_at ? ` · ${esc(dtShort(c.approved_at))}` : ''}</b><p>Approved by mistake? Reopen it: back to waiting for approval, or return it to the claimant for changes. Not possible once it is paid or its hours are in payroll.</p>
+              <div class="decide-btns"><button type="button" class="btn ghost sm" data-act="reopen">Reopen approval…</button></div></div></div>` : ''}
+            ${reopens.length ? `<div class="claim-note">${icon('clock')}<div><b>Approval reopened</b>${reopens.map((x) => `<p class="small">${esc(dtShort(x.at))} · ${esc(x.by || '')} · ${x.mode === 'waiting' ? 'back to waiting for approval' : 'returned to the claimant'} · earlier approval by ${esc(x.prev_approved_by_name || '—')}${x.prev_approved_at ? ` (${esc(dtShort(x.prev_approved_at))})` : ''}<br><span class="muted">${esc(x.reason)}</span>${x.prev_pdf_url ? ` · <a href="${esc(x.prev_pdf_url)}" target="_blank" rel="noopener">earlier signed PDF (superseded)</a>` : ''}</p>`).join('')}</div></div>` : ''}
             ${c.pdf_url ? `<p class="small"><a href="${esc(c.pdf_url)}" target="_blank" rel="noopener">${icon('download')} Signed PDF</a> <span class="muted">(link valid 30 days from the decision)</span></p>` : ''}
             <div class="claim-grid">
               <section><h4>Payroll / Account processing</h4>
@@ -1565,6 +1595,7 @@
               } catch (x) { log(x.message, 'err'); $$('.decide-btns button', box).forEach((y) => { y.disabled = false; }); }
               return;
             }
+            if (act === 'reopen') { if (await claimReopen(form, id, row, c)) { changed = true; await load(); } return; }
             if (act === 'process') await run(() => API.rpc('cms_claim_process', { p_form: form, p_id: id, p_documents: pc('d').checked, p_supporting: pc('s').checked, p_payment_process: pc('p').checked, p_fully: pc('f').checked }), 'Checklist saved');
             else if (act === 'note') { const t = $('[data-note]', box).value.trim(); if (!t) { toast('Write a note first', 'err'); return; } await run(() => API.rpc('cms_claim_note', { p_form: form, p_id: id, p_note: t }), 'Note added'); }
             else if (act === 'pay' || act === 'unpay') {
