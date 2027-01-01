@@ -1930,3 +1930,12 @@ table.bl-grid td.num, table.bl-grid th.num { font-size: 12.5px; padding: 7px 6px
 .bl-cmpt td, .bl-cmpt th { white-space: nowrap; }
 .bl-psub { margin: 0; font-size: 8.5pt; color: #444; }
 .bl-pchart .bl-chart { max-width: none; } .bl-pchart .bl-h { margin-top: 2mm; }
+/* clear button inside optional date boxes (js/date-clear.js) */
+.dtc { position: relative; min-width: 0; max-width: 100%; vertical-align: middle; }
+.dtc > input { padding-right: 30px !important; }
+.dtc-x { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 22px; height: 22px; border: 0; border-radius: 50%; background: var(--soft); color: var(--mute);
+  font-size: 16px; line-height: 20px; text-align: center; cursor: pointer; padding: 0; display: none; z-index: 1; }
+.dtc-x:hover, .dtc-x:focus-visible { background: var(--line); color: var(--ink); }
+.dtc.has .dtc-x { display: block; }
+@media (pointer: coarse) { .dtc-x { width: 28px; height: 28px; line-height: 26px; right: 6px; } .dtc > input { padding-right: 40px !important; } }
+@media print { .dtc-x { display: none !important; } }

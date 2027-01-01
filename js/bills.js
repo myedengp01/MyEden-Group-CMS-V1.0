@@ -174,7 +174,7 @@
       <div class="seg" data-pst>${[['paid', 'Paid'], ['part', 'Part-paid'], ['skipped', 'No payment this month']].map(([k, l]) => `<button type="button" data-v="${k}" class="${st === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="grid-2 tight" style="margin-top:12px" data-amt>
         <label class="fld"><span>Bill amount (RM)</span><input name="base" data-money inputmode="decimal" value="${y?.base_amount != null ? m2(y.base_amount) : row.expected != null ? m2(row.expected) : ''}"></label>
-        <label class="fld"><span>Date paid</span><input name="paid_on" type="date" value="${esc(y?.paid_on || C.state?.todayIso || S.today)}"></label>
+        <label class="fld"><span>Date paid</span><input name="paid_on" type="date" data-noclear value="${esc(y?.paid_on || C.state?.todayIso || S.today)}"></label>
         <div class="fld fld-2"><span>Adjustments <small class="muted">(added to or taken off the bill, each with its reason — e.g. +200 arrears, −399 credit)</small></span><div data-adj></div>
           <button type="button" class="btn sm ghost" data-addadj>${ic('plus')} Add adjustment</button></div>
         <div class="fld fld-2 bl-total">Total paid: <b data-total>RM 0.00</b></div>
@@ -370,7 +370,7 @@
       onOpen: (w) => {
         const f = w.querySelector('form');
         const detDraw = () => {
-          w.querySelectorAll('[data-det]').forEach((x) => { d[x.dataset.det] = x.value; });
+          w.querySelectorAll('[data-det]').forEach((x) => { const t = (Object.values(DETAIL).flat().find((z) => z[0] === x.dataset.det) || [])[2]; const v = x.value.trim(); d[x.dataset.det] = v === '' ? null : (t === 'money' || t === 'number') ? num(v) : v; });
           const k = (IDX.cat.get(f.cat.value) || {}).kind || 'other';
           w.querySelector('[data-dethead]').textContent = (DETAIL[k] || []).length ? `${(KINDS.find((x) => x[0] === k) || [])[1]} details` : '';
           w.querySelector('[data-det-box]').innerHTML = detailFields(k, d);
@@ -391,6 +391,8 @@
         if (S.can.payee) Object.assign(p, { account_name: f.account_name.value, payee_bank: f.payee_bank.value, payee_account: f.payee_account.value, billing_email: f.billing_email.value });
         if (f.rate_from) Object.assign(p, { rate_from: `${f.rate_from.value}-01`, rate_reason: f.rate_reason.value });
         if (p.due_day && (p.due_day < 1 || p.due_day > 31)) throw new Error('The due day is 1 to 31.');
+        if (p.end_date && p.start_date && p.end_date < p.start_date) throw new Error('“Last month billed” is before “First month billed”.');
+        if (p.status === 'ended' && !p.end_date) { p.end_date = S.today; C.toast('No last month given: the bill counts as ended from today.'); }
         await rpc('cms_bills_item_save', { p });
         await setup(true);
       } });
