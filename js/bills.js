@@ -29,6 +29,13 @@
   const tops = () => S.categories.filter((c) => !c.parent_id).sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name));
   const subs = (id) => S.categories.filter((c) => c.parent_id === id).sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name));
   const set = (k, d) => { const v = S?.settings?.[k]; return v == null ? d : v; };
+  // due day and reminder days: the bill's own, else its sub-category's, else its main category's (reminder: else the setting)
+  const catDue = (catId) => { const c = IDX.cat.get(catId); if (!c) return null; return c.due_day ?? (c.parent_id ? IDX.cat.get(c.parent_id)?.due_day : null) ?? null; };
+  const catRemind = (catId) => { const c = IDX.cat.get(catId); return c?.remind_days ?? (c?.parent_id ? IDX.cat.get(c.parent_id)?.remind_days : null) ?? Number(set('remind_days', 7)); };
+  const effDue = (it) => it.due_day ?? catDue(it.category_id);
+  const effRemind = (it) => it.remind_days ?? catRemind(it.category_id);
+  const ord = (n) => `${n}${[11, 12, 13].includes(n % 100) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th')}`;
+  const dueTxt = (d) => (d == null ? 'No fixed day' : Number(d) >= 31 ? 'End of the month' : `${ord(Number(d))} of the month`);
 
   const P2 = (n) => String(n).padStart(2, '0');
   const mk = (y, m) => `${y}-${P2(m)}-01`;
@@ -244,9 +251,9 @@
             const det = (DETAIL[k] || []).map(([key, lab, type]) => kv(lab, it.details?.[key] == null || it.details[key] === '' ? '' : type === 'date' ? C.dShort(it.details[key]) : type === 'money' ? `RM ${m2(it.details[key])}` : esc(it.details[key]))).join('');
             box.innerHTML = `<div class="bl-kv">${kv('Category', esc(catName(it.category_id)))}${kv('Premises', esc(premLabel(it.premises_id)))}${kv('Paid by company', esc(coName(it.company_code)))}
                 ${kv('Provider / payee', esc(it.provider || ''))}${kv('Account no.', esc(it.account_no || ''))}${kv('Usual amount', it.amount_varies ? 'Changes every month' : it.expected_amount != null ? `RM ${m2(it.expected_amount)}` : '')}
-                ${kv('How often', esc((FREQ.find((f) => f[0] === it.frequency) || [])[1] || ''))}${kv('Due day', it.due_day ? `${it.due_day} of the month` : 'No fixed day')}${kv('Billing cycle', esc(it.cycle_note || ''))}
+                ${kv('How often', esc((FREQ.find((f) => f[0] === it.frequency) || [])[1] || ''))}${kv('Due day', `${dueTxt(effDue(it))}${it.due_day == null ? ' <span class="muted small">(category default)</span>' : ''}`)}${kv('Billing cycle', esc(it.cycle_note || ''))}
                 ${kv('Paid by', esc((METHODS.find((m) => m[0] === it.pay_method) || [])[1] || ''))}${kv('From', C.dShort(it.start_date))}${kv('Until', it.end_date ? C.dShort(it.end_date) : '')}
-                ${kv('Status', esc(it.status === 'active' ? 'Active' : it.status === 'paused' ? 'Paused' : `Ended${it.end_reason ? ` — ${it.end_reason}` : ''}`))}${kv('Reminder', `${it.remind_days} days before the due day`)}
+                ${kv('Status', esc(it.status === 'active' ? 'Active' : it.status === 'paused' ? 'Paused' : `Ended${it.end_reason ? ` — ${it.end_reason}` : ''}`))}${kv('Reminder', `${effRemind(it)}${it.remind_days == null ? ' <span class="muted small">(default)</span>' : ''} days before the due day`)}
                 ${it.track_usage ? kv('Usage tracked', esc(it.usage_unit || 'yes')) : ''}${det}
                 ${it.payee_hidden ? kv('Payee bank details', '<span class="muted">Hidden (needs “See payee bank details”)</span>') : `${kv('Account holder', esc(it.account_name || ''))}${kv('Bank', esc(it.payee_bank || ''))}${kv('Bank account', esc(it.payee_account || ''))}${kv('Billing email', esc(it.billing_email || ''))}`}
                 ${kv('Note', esc(it.note || ''))}</div>
@@ -329,7 +336,7 @@
     : `<label class="fld"><span>${esc(l)}</span><input data-det="${k}" ${t === 'date' ? 'type="date"' : t === 'money' ? 'data-money inputmode="decimal"' : t === 'number' ? 'inputmode="decimal"' : ''} value="${esc(d[k] == null ? '' : t === 'money' ? m2(d[k]) : d[k])}"></label>`).join('');
   const catOptions = (sel) => tops().map((t) => `<optgroup label="${esc(t.name)}"><option value="${t.id}" ${sel === t.id ? 'selected' : ''}>${esc(t.name)} (general)</option>${subs(t.id).map((c) => `<option value="${c.id}" ${sel === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>`).join('');
   async function itemEdit(it0) {
-    const C = X(); const it = it0 || { status: 'active', frequency: 'monthly', pay_method: 'transfer', remind_days: set('remind_days', 7), details: {}, start_date: `${S.today.slice(0, 7)}-01` };
+    const C = X(); const it = it0 || { status: 'active', frequency: 'monthly', pay_method: 'transfer', details: {}, start_date: `${S.today.slice(0, 7)}-01` };
     const d = { ...(it.details || {}) };
     const body = `<div class="grid-2 tight">
       <label class="fld fld-2"><span>Bill name</span><input name="name" required value="${esc(it.name || '')}" placeholder="e.g. Rental · No 63 (E1)"></label>
@@ -348,9 +355,9 @@
       ${it.id ? `<div class="bl-span grid-2 tight" data-ratebox hidden><label class="fld"><span>New amount applies from (month)</span><input type="month" name="rate_from" value="${S.today.slice(0, 7)}"></label>
         <label class="fld"><span>Reason for the change</span><input name="rate_reason" placeholder="e.g. rent review"></label></div>` : ''}
       <label class="fld"><span>How often</span><select name="frequency">${FREQ.map(([k, l]) => `<option value="${k}" ${it.frequency === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-      <label class="fld"><span>Due day of the month (blank = no fixed day)</span><input name="due_day" type="number" min="1" max="31" value="${esc(it.due_day || '')}"></label>
+      <label class="fld"><span>Due day (1–31, 31 = end of the month) <small class="muted" data-duehint></small></span><input name="due_day" type="number" min="1" max="31" value="${esc(it.due_day ?? '')}" placeholder="category default"></label>
       <label class="fld"><span>Billing cycle (e.g. 16th to 15th)</span><input name="cycle_note" value="${esc(it.cycle_note || '')}"></label>
-      <label class="fld"><span>Remind this many days before</span><input name="remind_days" type="number" min="0" max="60" value="${esc(it.remind_days ?? 7)}"></label>
+      <label class="fld"><span>Remind this many days before <small class="muted" data-remhint></small></span><input name="remind_days" type="number" min="0" max="60" value="${esc(it.remind_days ?? '')}" placeholder="category default"></label>
       <label class="fld"><span>First month billed</span><input name="start_date" type="date" required value="${esc(it.start_date || '')}"></label>
       <label class="fld"><span>Last month billed (blank = ongoing)</span><input name="end_date" type="date" value="${esc(it.end_date || '')}"></label>
       <label class="fld"><span>Status</span><select name="status"><option value="active" ${it.status === 'active' ? 'selected' : ''}>Active</option><option value="paused" ${it.status === 'paused' ? 'selected' : ''}>Paused</option><option value="ended" ${it.status === 'ended' ? 'selected' : ''}>Ended</option></select></label>
@@ -368,6 +375,8 @@
           w.querySelector('[data-dethead]').textContent = (DETAIL[k] || []).length ? `${(KINDS.find((x) => x[0] === k) || [])[1]} details` : '';
           w.querySelector('[data-det-box]').innerHTML = detailFields(k, d);
           const cu = (IDX.cat.get(f.cat.value) || {}).usage_unit; if (cu && !f.unit.value) f.unit.value = cu;
+          w.querySelector('[data-duehint]').textContent = f.cat.value ? `blank = category default: ${dueTxt(catDue(f.cat.value)).replace(' of the month', '')}` : '';
+          w.querySelector('[data-remhint]').textContent = f.cat.value ? `blank = default: ${catRemind(f.cat.value)} days` : '';
         };
         f.cat.addEventListener('change', detDraw);
         f.amt.addEventListener('input', () => { const rb = w.querySelector('[data-ratebox]'); if (rb) rb.hidden = num(f.amt.value) === (it.expected_amount != null ? Number(it.expected_amount) : null); });
@@ -739,7 +748,7 @@
             ${M ? `<button type="button" class="btn sm primary" data-new>${ic('plus')} New bill</button>` : ''}</div>
           <div class="table-wrap fill"><table class="data click"><thead><tr><th>Bill</th><th>Category</th><th>Premises</th><th>Company</th><th class="num">Usual (RM)</th><th>Due</th><th>How often</th><th>Status</th></tr></thead><tbody>
           ${list.map((i) => `<tr data-it="${esc(i.id)}" class="click"><td><b>${esc(i.name)}</b><small class="sub">${esc([i.provider, i.account_no].filter(Boolean).join(' · '))}</small></td><td><i class="bl-dot" style="background:${esc(colorOf(i.category_id))}"></i>${esc(catName(i.category_id))}</td>
-            <td>${esc(premCode(i.premises_id) || '—')}</td><td>${esc(i.company_code)}</td><td class="num">${i.amount_varies ? '<span class="muted small">varies</span>' : m2(i.expected_amount)}</td><td>${i.due_day ? esc(i.due_day) : '—'}</td>
+            <td>${esc(premCode(i.premises_id) || '—')}</td><td>${esc(i.company_code)}</td><td class="num">${i.amount_varies ? '<span class="muted small">varies</span>' : m2(i.expected_amount)}</td><td class="nowrap">${effDue(i) == null ? '—' : effDue(i) >= 31 ? 'End of month' : esc(ord(effDue(i)))}${i.due_day == null && effDue(i) != null ? ' <span class="muted small">default</span>' : ''}</td>
             <td class="small">${esc((FREQ.find((f) => f[0] === i.frequency) || [])[1] || '')}</td><td>${i.status === 'active' ? '<span class="tag ok xs">Active</span>' : i.status === 'paused' ? '<span class="tag warn xs">Paused</span>' : '<span class="tag xs">Ended</span>'}</td></tr>`).join('')
             || `<tr><td colspan="8"><div class="empty small">${ic('wallet')}<p>No bills here</p>${M ? '<span>Add each recurring bill once: rent, TNB, SAJ, Indah Water, internet, mobile, loans. Payments are then recorded month by month.</span>' : ''}</div></td></tr>`}</tbody></table></div>`;
       } else if (FS.tab === 'prem') {
@@ -749,14 +758,17 @@
             <td>${esc(p.company_code || '')}</td><td class="num">${S.items.filter((i) => i.premises_id === p.id).length}</td><td>${p.active ? '' : '<span class="tag xs">not used</span>'}</td></tr>`).join('')}</tbody></table></div>`;
       } else if (FS.tab === 'cats') {
         h += `<div class="toolbar">${M ? `<button type="button" class="btn sm primary" data-cnew>${ic('plus')} New category</button>` : ''}<span class="muted small">Main categories (Rental, Utilities, Telco, Loans …) and their sub-categories. The type decides which details a bill asks for.</span></div>
-          <div class="table-wrap"><table class="data ${M ? 'click' : ''}"><thead><tr><th>Category</th><th>Type</th><th>Usage unit</th><th class="num">Bills</th><th></th></tr></thead><tbody>
+          <div class="table-wrap"><table class="data ${M ? 'click' : ''}"><thead><tr><th>Category</th><th>Type</th><th>Due day</th><th class="num">Remind (days before)</th><th>Usage unit</th><th class="num">Bills</th><th></th></tr></thead><tbody>
           ${tops().map((t) => [t, ...subs(t.id)].map((c) => `<tr data-ct="${esc(c.id)}" class="${M ? 'click' : ''} ${c.active ? '' : 'muted'}"><td>${c.parent_id ? '<span class="bl-indent"></span>' : ''}<i class="bl-dot" style="background:${esc(c.color || colorOf(c.id))}"></i>${c.parent_id ? esc(c.name) : `<b>${esc(c.name)}</b>`}</td>
-            <td>${esc((KINDS.find((k) => k[0] === c.kind) || [])[1] || c.kind)}</td><td>${esc(c.usage_unit || '')}</td><td class="num">${S.items.filter((i) => (c.parent_id ? i.category_id === c.id : top(i.category_id)?.id === c.id)).length}</td><td>${c.active ? '' : '<span class="tag xs">not used</span>'}</td></tr>`).join('')).join('')}</tbody></table></div>`;
+            <td>${esc((KINDS.find((k) => k[0] === c.kind) || [])[1] || c.kind)}</td>
+            <td>${c.due_day != null ? esc(dueTxt(c.due_day).replace(' of the month', '')) : c.parent_id ? `<span class="muted small">as ${esc(IDX.cat.get(c.parent_id)?.name || '')}</span>` : '<span class="muted small">no fixed day</span>'}</td>
+            <td class="num">${c.remind_days != null ? esc(c.remind_days) : `<span class="muted small">${c.parent_id ? 'as main' : `setting (${esc(set('remind_days', 7))})`}</span>`}</td><td>${esc(c.usage_unit || '')}</td><td class="num">${S.items.filter((i) => (c.parent_id ? i.category_id === c.id : top(i.category_id)?.id === c.id)).length}</td><td>${c.active ? '' : '<span class="tag xs">not used</span>'}</td></tr>`).join('')).join('')}</tbody></table></div>`;
       } else {
         const sv = (k, d) => esc(String(set(k, d)).replace(/"/g, ''));
         h += `<form id="bs-set" class="grid-2 tight" style="max-width:760px;margin-top:12px">
             <label class="fld"><span>Unusual amount: more than this % above the average</span><input name="anomaly_pct" type="number" min="5" max="500" value="${sv('anomaly_pct', 30)}" ${M ? '' : 'disabled'}></label>
             <label class="fld"><span>… of the last this many months</span><input name="anomaly_months" type="number" min="3" max="24" value="${sv('anomaly_months', 6)}" ${M ? '' : 'disabled'}></label>
+            <p class="muted small bl-span" style="margin:0">Due days and reminders are set per category (Categories tab); a bill can have its own. This reminder is used when neither sets one.</p>
             <label class="fld"><span>Default reminder (days before the due day)</span><input name="remind_days" type="number" min="0" max="60" value="${sv('remind_days', 7)}" ${M ? '' : 'disabled'}></label>
             <label class="fld"><span>Remind before a tenancy / contract / loan ends (days)</span><input name="renewal_days" type="number" min="7" max="365" value="${sv('renewal_days', 60)}" ${M ? '' : 'disabled'}></label>
             <label class="fld"><span>Budget alert at (% of budget)</span><input name="budget_alert_pct" type="number" min="50" max="100" value="${sv('budget_alert_pct', 90)}" ${M ? '' : 'disabled'}></label>
@@ -806,8 +818,15 @@
         <label class="fld"><span>Colour in charts</span><select name="color">${PALETTE.map(([h, l]) => `<option value="${h}" ${String(c.color).toLowerCase() === h ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label class="fld"><span>Usage unit (utilities)</span><input name="unit" value="${esc(c.usage_unit || '')}" placeholder="kWh / m³"></label>
         <label class="fld"><span>Order</span><input name="sort" type="number" value="${esc(c.sort_order ?? 100)}"></label>
+        <label class="fld"><span>Default due day (1–31, 31 = end of the month; blank = ${c.parent_id ? 'as the main category' : 'no fixed day'})</span><input name="due" type="number" min="1" max="31" value="${esc(c.due_day ?? '')}"></label>
+        <label class="fld"><span>Remind this many days before (blank = ${c.parent_id ? 'as the main category' : `the setting, ${esc(set('remind_days', 7))}`})</span><input name="rem" type="number" min="0" max="60" value="${esc(c.remind_days ?? '')}"></label>
+        <p class="muted small bl-span" style="margin:0">Bills in this category follow these unless a bill has its own due day or reminder.${c.id ? ` ${S.items.filter((i) => (i.category_id === c.id || IDX.cat.get(i.category_id)?.parent_id === c.id) && (i.due_day != null || i.remind_days != null)).length} bill(s) here have their own.` : ''}</p>
+        ${c.id ? '<div class="bl-span"><label class="chk"><input type="checkbox" name="apply"> Also make every bill in this category follow these (clears their own due day and reminder)</label></div>' : ''}
         <div class="fld"><span>&nbsp;</span><label class="chk"><input type="checkbox" name="active" ${c.active !== false ? 'checked' : ''}> In use</label></div></div>`,
-      onOk: async (f) => { await rpc('cms_bills_category_save', { p: { id: c.id || null, name: f.name.value, parent_id: f.parent.value, kind: f.kind.value, color: f.color.value, usage_unit: f.unit.value, sort_order: f.sort.value, active: f.active.checked } }); } });
+      onOk: async (f) => {
+        const id = await rpc('cms_bills_category_save', { p: { id: c.id || null, name: f.name.value, parent_id: f.parent.value, kind: f.kind.value, color: f.color.value, usage_unit: f.unit.value, sort_order: f.sort.value, active: f.active.checked, due_day: f.due.value, remind_days: f.rem.value } });
+        if (f.apply?.checked) { const n = await rpc('cms_bills_category_apply', { p_id: id, p_due: true, p_remind: true }); C.toast(`${n} bill(s) now follow the category`); }
+      } });
   }
 
   // ---------------------------------------------------------------- bell
