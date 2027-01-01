@@ -94,7 +94,7 @@
   }
   const legend = (series) => (series.length > 1 ? `<div class="bl-legend">${series.map((s) => `<span><i style="background:${esc(s.color)}"></i>${esc(s.name)}</span>`).join('')}</div>` : '');
   const niceMax = (v) => { if (v <= 0) return 1; const p = 10 ** Math.floor(Math.log10(v)); const f = v / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; };
-  const short = (v) => (Math.abs(v) >= 1e6 ? `${(v / 1e6).toFixed(1)}m` : Math.abs(v) >= 1000 ? `${Math.round(v / 100) / 10}k` : String(Math.round(v)));
+  const short = (v) => (Math.abs(v) >= 1e6 ? `${(v / 1e6).toFixed(1)}m` : Math.abs(v) >= 1000 ? `${Math.round(v / 100) / 10}k` : Math.abs(v) < 10 && v % 1 ? v.toFixed(2) : String(Math.round(v)));
   // bars: grouped (side by side) or stacked; labels along x; values RM
   function barChart({ labels, series, stacked = false, height = 240, unit = 'RM' }) {
     const W = 760; const H = height; const L = 46; const R = 8; const T = 10; const B = 26;
@@ -115,7 +115,7 @@
       } else {
         series.forEach((s, k) => { const v = s.values[i] || 0; if (v > 0) g += roundTop(x0 + k * (bw + gap), y(v), bw, y(0) - y(v), s.color); });
       }
-      g += `<text x="${L + band * i + band / 2}" y="${H - 8}" class="bl-ax" text-anchor="middle">${esc(lab)}</text>`;
+      if (i % Math.ceil(labels.length / 14) === 0) g += `<text x="${L + band * i + band / 2}" y="${H - 8}" class="bl-ax" text-anchor="middle">${esc(lab)}</text>`;
       g += `<rect x="${L + band * i}" y="${T}" width="${band}" height="${ph}" fill="transparent" data-bi="${i}"/>`;
     });
     g += `<line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" class="bl-base"/>`;
@@ -132,7 +132,7 @@
         r.addEventListener('mousemove', (e) => {
           const i = Number(r.dataset.bi); const rows = c.series.map((s) => [s, s.values[i] || 0]);
           const sum = rows.reduce((t, [, v]) => t + v, 0);
-          tip(`<b>${esc(c.labels[i])}</b>${rows.map(([s, v]) => `<div><i style="background:${esc(s.color)}"></i>${esc(s.name)}<span>${c.unit === 'RM' ? m2(v) : m0(v)}</span></div>`).join('')}${c.stacked && rows.length > 1 ? `<div class="t"><i></i>Total<span>${m2(sum)}</span></div>` : ''}`, e);
+          tip(`<b>${esc(c.labels[i])}</b>${rows.map(([s, v]) => `<div><i style="background:${esc(s.color)}"></i>${esc(s.name)}<span>${c.unit === 'RM' ? m2(v) : c.unit === 'cpu' ? Number(v).toFixed(3) : m0(v)}</span></div>`).join('')}${c.stacked && rows.length > 1 ? `<div class="t"><i></i>Total<span>${c.unit === 'RM' ? m2(sum) : m0(sum)}</span></div>` : ''}`, e);
           r.setAttribute('fill', 'rgba(127,127,127,.08)');
         });
         r.addEventListener('mouseleave', () => { tip(null); r.setAttribute('fill', 'transparent'); });
@@ -510,62 +510,71 @@
   }
 
   // ================================================================ PAGE: Reports & Charts
-  const FR = { y: null, tab: 'over', util: null, metric: 'amount', a: null, b: null, co: 'all' };
+  const FR = { y: null, y0: null, tab: 'over', util: null, metric: 'amount', a: null, b: null, f: { years: [], months: [], cos: [], cats: [], prems: [], items: [], status: [] }, c: { x: 'month', s: 'year', measure: 'amount', chart: 'line' } };
+  const FIRST_YEAR = 2022;
   async function reportsPage(item, el) {
-    const C = X(); await setup(true); if (!FR.y) FR.y = yearOf(thisMonth());
+    const C = X(); await setup(true);
     el.innerHTML = `${C.pageHead(item)}<div id="bl-rep">${C.loading()}</div>`;
     let D = null; let loadedY = null;
-    const load = async () => { D = await rpc('cms_bills_data', { p_from: `${FR.y - 2}-01-01`, p_to: `${FR.y}-12-01` }); loadedY = FR.y; draw(); };
+    const load = async () => { D = await rpc('cms_bills_data', { p_from: `${FIRST_YEAR}-01-01`, p_to: `${yearOf(thisMonth())}-12-01` }); loadedY = true; draw(); };
     const draw = () => {
-      const items = S.items.filter((i) => FR.co === 'all' || i.company_code === FR.co);
+      // filters (several values each; none ticked = all) apply to every tab; tabs that show one year use the latest ticked year
+      const F = FR.f; const has = (a, v) => !a.length || a.includes(v);
+      const yrs = F.years.length ? [...F.years].map(Number).sort((a, b) => a - b) : null;
+      FR.y = yrs ? yrs[yrs.length - 1] : yearOf(thisMonth()); FR.y0 = yrs && yrs.length > 1 ? yrs[yrs.length - 2] : FR.y - 1;
+      const items = S.items.filter((i) => has(F.cos, i.company_code) && (!F.cats.length || F.cats.includes(i.category_id) || F.cats.includes(top(i.category_id)?.id))
+        && has(F.prems, i.premises_id || '') && has(F.items, i.id) && has(F.status, i.status));
       const itemIds = new Set(items.map((i) => i.id));
+      const inM = (p) => has(F.months, Number(p.slice(5, 7)));
       const pays = D.payments.filter((y) => itemIds.has(y.i)); const PM = new Map(pays.map((y) => [`${y.i}|${y.p}`, y]));
-      const months = (y) => Array.from({ length: 12 }, (_, i) => mk(y, i + 1));
+      const months = (y) => Array.from({ length: 12 }, (_, i) => mk(y, i + 1)).filter(inM);
+      const upTo = (p) => Number(p.slice(5, 7)) <= (FR.y === yearOf(thisMonth()) ? Number(thisMonth().slice(5, 7)) : 12);
       const amt = (i, p) => { const y = PM.get(`${i}|${p}`); return y && y.a != null ? Number(y.a) : 0; };
       const sumBy = (filter, p) => items.filter(filter).reduce((s, it) => s + amt(it.id, p), 0);
-      const lastM = FR.y === yearOf(thisMonth()) ? Number(thisMonth().slice(5, 7)) : 12;
-      const T = [['over', 'Overview'], ['util', 'Utilities'], ['cmp', 'Month comparison'], ['grid', 'Year grid'], ['prem', 'By premises'], ['loan', 'Loans'], ['rent', 'Rentals']];
+      const T = [['over', 'Overview'], ['multi', 'Compare'], ['util', 'Utilities'], ['cmp', 'Month comparison'], ['grid', 'Year grid'], ['prem', 'By premises'], ['loan', 'Loans'], ['rent', 'Rentals']];
       let html = ''; let table = null;   // table = { title, head, rows, foot } for Excel / Print
       const cell = (v) => (v ? m2(v) : '');
       if (FR.tab === 'over') {
         const ms = months(FR.y); const tp = tops();
         const series = tp.map((t) => ({ name: t.name, color: t.color || '#8a94a6', values: ms.map((p) => sumBy((it) => top(it.category_id)?.id === t.id, p)) })).filter((s) => s.values.some((v) => v));
-        const tot = ms.map((p) => sumBy(() => true, p)); const ytd = tot.slice(0, lastM).reduce((a, b) => a + b, 0);
-        const prevYtd = months(FR.y - 1).slice(0, lastM).reduce((s, p) => s + sumBy(() => true, p), 0);
+        const tot = ms.map((p) => sumBy(() => true, p)); const ytd = ms.reduce((a, p, i) => a + (upTo(p) ? tot[i] : 0), 0); const nM = ms.filter(upTo).length || 1;
+        const prevYtd = months(FR.y0).filter((p) => upTo(`${FR.y}${p.slice(4)}`)).reduce((s, p) => s + sumBy(() => true, p), 0);
         const big = series.map((s) => [s.name, s.values.reduce((a, b) => a + b, 0)]).sort((a, b) => b[1] - a[1])[0];
         table = { title: `Bills by category · ${FR.y}`, head: ['Category', ...ms.map(mon), 'Total'], rows: tp.flatMap((t) => { const sb = subs(t.id); const lines = [t, ...sb].map((c) => { const vals = ms.map((p) => sumBy((it) => (c.parent_id ? it.category_id === c.id : it.category_id === c.id || (!sb.length && top(it.category_id)?.id === t.id)), p)); return [c.parent_id ? `   ${c.name}` : `${t.name}${sb.length ? ' (general)' : ''}`, ...vals, vals.reduce((a, b) => a + b, 0)]; }).filter((r) => r.slice(1).some((v) => v)); const tv = ms.map((p) => sumBy((it) => top(it.category_id)?.id === t.id, p)); return tv.some((v) => v) ? [[`${t.name} total`, ...tv, tv.reduce((a, b) => a + b, 0)], ...(sb.length ? lines : [])] : []; }),
           foot: ['Total', ...tot, tot.reduce((a, b) => a + b, 0)] };
         html = `<section class="kpis small bl-kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
-            <div class="kpi blue"><span class="kpi-ic">${ic('wallet')}</span><div><span class="kpi-label">${FR.y === yearOf(thisMonth()) ? 'Year to date' : `Total ${FR.y}`}</span><b class="kpi-val">RM ${m0(ytd)}</b><span class="kpi-note">Jan–${esc(mon(mk(FR.y, lastM)))}</span></div></div>
-            <div class="kpi ${ytd > prevYtd ? 'orange' : 'green'}"><span class="kpi-ic">${ic('trend')}</span><div><span class="kpi-label">vs same months ${FR.y - 1}</span><b class="kpi-val">${prevYtd ? pct(((ytd - prevYtd) / prevYtd) * 100) : '—'}</b><span class="kpi-note">RM ${m0(prevYtd)} in ${FR.y - 1}</span></div></div>
-            <div class="kpi violet"><span class="kpi-ic">${ic('calendar')}</span><div><span class="kpi-label">Monthly average</span><b class="kpi-val">RM ${m0(ytd / lastM)}</b><span class="kpi-note">over ${lastM} month${lastM === 1 ? '' : 's'}</span></div></div>
+            <div class="kpi blue"><span class="kpi-ic">${ic('wallet')}</span><div><span class="kpi-label">${FR.y === yearOf(thisMonth()) ? 'Year to date' : `Total ${FR.y}`}</span><b class="kpi-val">RM ${m0(ytd)}</b><span class="kpi-note">${esc(ms.filter(upTo).length ? `${mon(ms[0])}–${mon(ms.filter(upTo).slice(-1)[0])}` : '')}</span></div></div>
+            <div class="kpi ${ytd > prevYtd ? 'orange' : 'green'}"><span class="kpi-ic">${ic('trend')}</span><div><span class="kpi-label">vs same months ${FR.y0}</span><b class="kpi-val">${prevYtd ? pct(((ytd - prevYtd) / prevYtd) * 100) : '—'}</b><span class="kpi-note">RM ${m0(prevYtd)} in ${FR.y0}</span></div></div>
+            <div class="kpi violet"><span class="kpi-ic">${ic('calendar')}</span><div><span class="kpi-label">Monthly average</span><b class="kpi-val">RM ${m0(ytd / nM)}</b><span class="kpi-note">over ${nM} month${nM === 1 ? '' : 's'}</span></div></div>
             <div class="kpi green"><span class="kpi-ic">${ic('chart')}</span><div><span class="kpi-label">Largest category</span><b class="kpi-val">${esc(big ? big[0] : '—')}</b><span class="kpi-note">${big ? `RM ${m0(big[1])}` : ''}</span></div></div></section>
           <h4 class="bl-h">Paid each month by category · ${FR.y}</h4>${barChart({ labels: ms.map(mon), series, stacked: true })}`;
+      } else if (FR.tab === 'multi') {
+        const r = compareData(items, pays, yrs, inM); table = r.table; html = r.html; REP_CHART = r.chart;
       } else if (FR.tab === 'util') {
         const uc = S.categories.filter((c) => c.kind === 'utility' && c.parent_id); if (!FR.util || !IDX.cat.get(FR.util)) FR.util = (uc[0] || {}).id;
         const its = items.filter((it) => it.category_id === FR.util); const unit = (IDX.cat.get(FR.util) || {}).usage_unit || its.find((i) => i.usage_unit)?.usage_unit || '';
         const hasU = its.some((i) => i.track_usage); const useU = hasU && FR.metric === 'usage';
         const val = (it, p) => { const y = PM.get(`${it.id}|${p}`); if (!y) return null; return useU ? (y.u != null ? Number(y.u) : null) : (y.a != null ? Number(y.a) : null); };
-        const ms = months(FR.y); const mp = months(FR.y - 1);
+        const ms = months(FR.y); const mp = months(FR.y0);
         const totY = ms.map((p) => its.reduce((s, it) => s + (val(it, p) || 0), 0)); const totP = mp.map((p) => its.reduce((s, it) => s + (val(it, p) || 0), 0));
         const max = Math.max(0, ...its.flatMap((it) => ms.map((p) => val(it, p) || 0)));
         const ap = Number(set('anomaly_pct', 30)); const an = Number(set('anomaly_months', 6)); const flags = [];
         its.forEach((it) => ms.forEach((p) => { const v = val(it, p); if (v == null) return; const prev = []; for (let k = 1; k <= an; k++) { const q = val(it, addM(p, -k)); if (q != null) prev.push(q); } if (prev.length >= 3) { const avg = prev.reduce((a, b) => a + b, 0) / prev.length; if (avg > 0 && v > avg * (1 + ap / 100)) flags.push([it, p, v, avg]); } }));
         const label = (it) => premCode(it.premises_id) || it.name;
-        table = { title: `${(IDX.cat.get(FR.util) || {}).name || 'Utility'} · ${useU ? `usage (${unit})` : 'RM'} · ${FR.y}`, head: ['Premises / bill', ...ms.map(mon), 'Total', lastM < 12 ? `Jan–${mon(mk(FR.y, lastM))} ${FR.y - 1}` : `Total ${FR.y - 1}`, 'Change'],
-          rows: its.map((it) => { const v = ms.map((p) => val(it, p) || 0); const t = v.reduce((a, b) => a + b, 0); const tp = mp.slice(0, lastM).map((p) => val(it, p) || 0).reduce((a, b) => a + b, 0); const ty = v.slice(0, lastM).reduce((a, b) => a + b, 0); return [`${label(it)} · ${it.name}`, ...v, t, tp, tp ? `${Math.round(((ty - tp) / tp) * 100)}%` : '']; }),
-          foot: ['Total', ...totY, totY.reduce((a, b) => a + b, 0), totP.slice(0, lastM).reduce((a, b) => a + b, 0), ''], usage: useU };
+        table = { title: `${(IDX.cat.get(FR.util) || {}).name || 'Utility'} · ${useU ? `usage (${unit})` : 'RM'} · ${FR.y}`, head: ['Premises / bill', ...ms.map(mon), 'Total', `Same months ${FR.y0}`, 'Change'],
+          rows: its.map((it) => { const v = ms.map((p) => val(it, p) || 0); const t = v.reduce((a, b) => a + b, 0); const tp = mp.filter((q) => upTo(`${FR.y}${q.slice(4)}`)).map((q) => val(it, q) || 0).reduce((a, b) => a + b, 0); const ty = ms.reduce((a, q, k) => a + (upTo(q) ? v[k] : 0), 0); return [`${label(it)} · ${it.name}`, ...v, t, tp, tp ? `${Math.round(((ty - tp) / tp) * 100)}%` : '']; }),
+          foot: ['Total', ...totY, totY.reduce((a, b) => a + b, 0), mp.reduce((a, q, k) => a + (upTo(`${FR.y}${q.slice(4)}`) ? totP[k] : 0), 0), ''], usage: useU };
         const cpu = hasU ? ms.map((p) => { const a = its.reduce((s, it) => s + amt(it.id, p), 0); const u = its.reduce((s, it) => s + Number(PM.get(`${it.id}|${p}`)?.u || 0), 0); return u ? a / u : null; }) : null;
         html = `<div class="toolbar"><select id="bl-util" aria-label="Utility">${uc.map((c) => `<option value="${c.id}" ${FR.util === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
             ${hasU ? `<div class="seg">${[['amount', 'RM'], ['usage', `Usage (${esc(unit || 'units')})`]].map(([k, l]) => `<button type="button" data-metric="${k}" class="${FR.metric === k ? 'on' : ''}">${l}</button>`).join('')}</div>` : '<span class="muted small">Usage is not recorded for these bills (switch it on per bill in Set-up).</span>'}</div>
-          <h4 class="bl-h">${FR.y} against ${FR.y - 1}, all premises</h4>${barChart({ labels: ms.map(mon), series: [{ name: String(FR.y - 1), color: '#9dc8f7', values: totP }, { name: String(FR.y), color: '#2370cd', values: totY }], unit: useU ? 'u' : 'RM' })}
+          <h4 class="bl-h">${FR.y} against ${FR.y0}, all premises</h4>${barChart({ labels: ms.map(mon), series: [{ name: String(FR.y0), color: '#9dc8f7', values: totP }, { name: String(FR.y), color: '#2370cd', values: totY }], unit: useU ? 'u' : 'RM' })}
           <h4 class="bl-h">Each premises by month · ${FR.y} <small class="muted">(darker = higher)</small></h4>
           <div class="table-wrap no-freeze"><table class="data bl-heat"><thead><tr><th>Premises</th>${ms.map((p) => `<th class="num">${mon(p)}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>
             ${its.map((it) => `<tr><td><b>${esc(label(it))}</b><small class="sub">${esc(it.name)}</small></td>${ms.map((p) => { const v = val(it, p); return `<td class="num" style="${heat(v, max)}">${v != null ? (useU ? m0(v) : m0(v)) : ''}</td>`; }).join('')}<td class="num"><b>${m0(ms.reduce((s, p) => s + (val(it, p) || 0), 0))}</b></td></tr>`).join('') || `<tr><td colspan="14" class="muted">No bills in this category.</td></tr>`}</tbody></table></div>
           ${cpu ? `<h4 class="bl-h">Cost per ${esc(unit || 'unit')} (RM)</h4><div class="table-wrap no-freeze"><table class="data"><thead><tr>${ms.map((p) => `<th class="num">${mon(p)}</th>`).join('')}</tr></thead><tbody><tr>${cpu.map((v) => `<td class="num">${v ? v.toFixed(3) : ''}</td>`).join('')}</tr></tbody></table></div>` : ''}
           <h4 class="bl-h">Unusual months (${ap}% above the ${an}-month average)</h4>${flags.length ? `<div class="table-wrap no-freeze"><table class="data"><thead><tr><th>Premises</th><th>Month</th><th class="num">${useU ? esc(unit) : 'RM'}</th><th class="num">Average</th><th class="num">Above</th></tr></thead><tbody>${flags.map(([it, p, v, a]) => `<tr><td>${esc(label(it))} · ${esc(it.name)}</td><td>${esc(ml(p))}</td><td class="num">${useU ? m0(v) : m2(v)}</td><td class="num">${useU ? m0(a) : m2(a)}</td><td class="num"><span class="tag bad xs">${pct(((v - a) / a) * 100)}</span></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">None.</p>'}`;
       } else if (FR.tab === 'cmp') {
-        const opts = []; for (let p = [mk(FR.y, 12), thisMonth()].sort()[0]; p >= mk(FR.y - 2, 1); p = addM(p, -1)) opts.push(p);
+        const opts = []; for (let p = [mk(FR.y, 12), thisMonth()].sort()[0]; p >= mk(FIRST_YEAR, 1); p = addM(p, -1)) opts.push(p);
         if (!FR.a || !opts.includes(FR.a)) FR.a = FR.y === yearOf(thisMonth()) ? thisMonth() : mk(FR.y, 12);
         if (!FR.b || !opts.includes(FR.b)) FR.b = addM(FR.a, -1);
         const rows = []; let ta = 0; let tb = 0;
@@ -604,7 +613,7 @@
           const left = last ? Math.max(0, mIdx(`${last.slice(0, 7)}-01`) - mIdx(thisMonth()) + (PM.has(`${it.id}|${thisMonth()}`) ? 0 : 1)) : null;
           const rec = pays.filter((y) => y.i === it.id && ['paid', 'part', 'paid_unknown'].includes(y.s)).length;
           return [it.name, d.lender || it.provider || '', d.asset || '', inst, d.financed != null ? Number(d.financed) : '', d.tenure || '', first ? C.dShort(first) : '', last ? C.dShort(last) : '', left ?? '', left != null ? left * inst : '', rec]; });
-        table = { title: 'Loans and hire purchase', head: ['Loan', 'Lender', 'Asset', 'Instalment', 'Financed', 'Tenure (months)', 'First', 'Last', 'Instalments left', 'Still to pay (est.)', `Recorded since ${FR.y - 2}`], rows, foot: ['Total', '', '', rows.reduce((s, r) => s + (Number(r[3]) || 0), 0), rows.reduce((s, r) => s + (Number(r[4]) || 0), 0), '', '', '', '', rows.reduce((s, r) => s + (Number(r[9]) || 0), 0), ''] };
+        table = { title: 'Loans and hire purchase', head: ['Loan', 'Lender', 'Asset', 'Instalment', 'Financed', 'Tenure (months)', 'First', 'Last', 'Instalments left', 'Still to pay (est.)', 'Recorded payments'], rows, foot: ['Total', '', '', rows.reduce((s, r) => s + (Number(r[3]) || 0), 0), rows.reduce((s, r) => s + (Number(r[4]) || 0), 0), '', '', '', '', rows.reduce((s, r) => s + (Number(r[9]) || 0), 0), ''] };
         html = `<p class="muted small">Instalments left and the amount still to pay are counted from the last instalment date on each loan (Set-up › the loan's details) and the usual instalment.</p>`;
       } else {
         const its = items.filter((it) => kindOf(it) === 'rental');
@@ -616,16 +625,18 @@
           foot: ['Total', '', '', rows.filter((r) => r[11] === 'active').reduce((s, r) => s + r[3], 0), '', '', '', rows.reduce((s, r) => s + (Number(r[7]) || 0), 0), rows.reduce((s, r) => s + (Number(r[8]) || 0), 0), '', '', ''] };
         html = `<p class="muted small">Rent for active tenancies: RM ${m2(table.foot[3])} a month · RM ${m2(table.foot[3] * 12)} a year.</p>`;
       }
-      const tableHtml = table && FR.tab !== 'grid' ? `<div class="table-wrap no-freeze"><table class="data"><thead><tr>${table.head.map((h, i) => `<th class="${i ? 'num' : ''}">${esc(h)}</th>`).join('')}</tr></thead><tbody>
+      const tableHtml = table && FR.tab !== 'grid' && FR.tab !== 'multi' ? `<div class="table-wrap no-freeze"><table class="data"><thead><tr>${table.head.map((h, i) => `<th class="${i ? 'num' : ''}">${esc(h)}</th>`).join('')}</tr></thead><tbody>
           ${table.rows.map((r) => `<tr class="${/^\s{3}/.test(r[0]) ? 'bl-ind' : r.length === 1 ? 'bl-grp' : /total$/.test(r[0]) || (FR.tab === 'cmp' && !/^\s{3}/.test(r[0])) ? 'bl-subt' : ''}">${r.map((v, i) => `<td class="${i ? 'num' : ''}">${typeof v === 'number' ? (v === 0 ? '' : FR.tab === 'util' && FR.metric === 'usage' ? m0(v) : m2(v)) : esc(String(v).trim())}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${table.head.length}" class="muted">Nothing to show.</td></tr>`}</tbody>
           ${table.foot ? `<tfoot><tr>${table.foot.map((v, i) => `<th class="${i ? 'num' : ''}">${typeof v === 'number' ? (v === 0 ? '' : FR.tab === 'util' && FR.metric === 'usage' ? m0(v) : m2(v)) : esc(v)}</th>`).join('')}</tr></tfoot>` : ''}</table></div>` : '';
-      el.querySelector('#bl-rep').innerHTML = `<section class="card"><div class="toolbar"><label>Year <select id="bl-y">${[0, 1, 2, 3, 4].map((k) => yearOf(thisMonth()) - k).map((y) => `<option ${FR.y === y ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
-          <select id="bl-rco" aria-label="Company"><option value="all">All companies</option>${S.companies.map((c) => `<option value="${esc(c.code)}" ${FR.co === c.code ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+      el.querySelector('#bl-rep').innerHTML = `<section class="card"><div class="toolbar bl-filters">${filterBar()}
+          ${Object.values(F).some((a) => a.length) ? '<button type="button" class="btn sm ghost" data-fclear>Clear filters</button>' : ''}
           <span style="flex:1"></span>${S.can.export ? `<button type="button" class="btn sm" data-xl>${ic('download')} Excel (all reports)</button><button type="button" class="btn sm" data-pr>${ic('download')} Print / PDF</button>` : ''}</div>
         <div class="seg ss-tabs">${T.map(([k, l]) => `<button type="button" data-tab="${k}" class="${FR.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+        ${FR.tab !== 'multi' && FR.tab !== 'loan' && FR.tab !== 'rent' ? `<p class="muted small bl-fnote">${esc(`Showing ${FR.y}${yrs && yrs.length > 1 ? ` (latest ticked year), compared with ${FR.y0}` : ''}${filterSummary()}. Use Compare for several years side by side.`)}</p>` : ''}
         <div class="bl-repbody">${html}${tableHtml}</div></section>`;
-      el.querySelector('#bl-y').addEventListener('change', (e) => { FR.y = Number(e.target.value); load().catch((x) => C.toast(x.message, 'err')); });
-      el.querySelector('#bl-rco').addEventListener('change', (e) => { FR.co = e.target.value; draw(); });
+      wireFilters(el.querySelector('.bl-filters'), draw);
+      el.querySelector('[data-fclear]')?.addEventListener('click', () => { Object.keys(F).forEach((k) => { F[k] = []; }); draw(); });
+      wireCompare(el, draw);
       el.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { FR.tab = b.dataset.tab; draw(); }));
       el.querySelector('#bl-util')?.addEventListener('change', (e) => { FR.util = e.target.value; draw(); });
       el.querySelectorAll('[data-metric]').forEach((b) => b.addEventListener('click', () => { FR.metric = b.dataset.metric; draw(); }));
@@ -634,7 +645,7 @@
       el.querySelector('[data-prev]')?.addEventListener('click', () => { FR.b = addM(FR.a, -1); draw(); });
       el.querySelector('[data-ly]')?.addEventListener('click', () => { FR.b = addM(FR.a, -12); draw(); });
       el.querySelectorAll('[data-item]').forEach((b) => b.addEventListener('click', () => itemDialog(b.dataset.item, () => load())));
-      el.querySelector('[data-pr]')?.addEventListener('click', () => printTable(table));
+      el.querySelector('[data-pr]')?.addEventListener('click', () => printTable(table, FR.tab === 'multi' ? REP_CHART : ''));
       el.querySelector('[data-xl]')?.addEventListener('click', async (e) => {
         const btn = e.currentTarget; btn.disabled = true;
         try { const keep = FR.tab; const tabs = {}; for (const [k] of T) { FR.tab = k; draw(); tabs[k] = REP_LAST; } FR.tab = keep; draw(); await excelReport(Object.values(tabs).filter(Boolean)); }
@@ -645,18 +656,176 @@
     try { await load(); } catch (e) { el.querySelector('#bl-rep').innerHTML = C.errorCard(e.message); C.wireRetry(el); }
     void loadedY;
   }
-  let REP_LAST = null;
+  let REP_LAST = null; let REP_CHART = '';
+  // ---------------------------------------------------------------- report filters (several values per filter; none ticked = all)
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const siteOf = (premId) => { const p = IDX.prem.get(premId); return p && p.site_id ? S.sites.find((x) => x.id === p.site_id) : null; };
+  function filterOpts(key) {
+    if (key === 'years') { const o = []; for (let y = yearOf(thisMonth()); y >= FIRST_YEAR; y--) o.push({ v: String(y), l: String(y) }); return o; }
+    if (key === 'months') return MON.map((m, i) => ({ v: i + 1, l: m }));
+    if (key === 'cos') return S.companies.map((c) => ({ v: c.code, l: c.name }));
+    if (key === 'status') return [{ v: 'active', l: 'Active' }, { v: 'ended', l: 'Ended' }, { v: 'paused', l: 'Paused' }];
+    if (key === 'cats') return tops().flatMap((t) => [{ v: t.id, l: t.name, b: true }, ...subs(t.id).map((c) => ({ v: c.id, l: c.name, ind: true }))]);
+    if (key === 'prems') {
+      const o = []; S.sites.forEach((st) => { const ps = S.premises.filter((p) => p.site_id === st.id); if (ps.length) { o.push({ g: true, l: st.name, kids: ps.map((p) => p.id) }); ps.forEach((p) => o.push({ v: p.id, l: `${p.code} · ${p.name}`, ind: true })); } });
+      const rest = S.premises.filter((p) => !p.site_id); if (rest.length) { o.push({ g: true, l: 'Not a CMS centre', kids: rest.map((p) => p.id) }); rest.forEach((p) => o.push({ v: p.id, l: `${p.code} · ${p.name}`, ind: true })); }
+      o.push({ v: '', l: 'No premises (loans, mobile)' }); return o;
+    }
+    if (key === 'items') return tops().flatMap((t) => { const its = S.items.filter((i) => top(i.category_id)?.id === t.id).sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name)); return its.length ? [{ g: true, l: t.name, kids: its.map((i) => i.id) }, ...its.map((i) => ({ v: i.id, l: i.name, ind: true }))] : []; });
+    return [];
+  }
+  const FLAB = { years: ['Years', 'All years'], months: ['Months', 'All months'], cos: ['Companies', 'All companies'], cats: ['Categories', 'All categories'], prems: ['Centre / premises', 'All centres & premises'], items: ['Bills', 'All bills'], status: ['Status', 'Any status'] };
+  function fSum(key) {
+    const sel = FR.f[key]; if (!sel.length) return FLAB[key][1];
+    const names = filterOpts(key).filter((o) => !o.g && sel.map(String).includes(String(o.v))).map((o) => (key === 'prems' ? String(o.l).split(' · ')[0] : o.l));
+    return names.length <= 3 ? names.join(', ') : `${FLAB[key][0]}: ${names.length}`;
+  }
+  const filterSummary = () => Object.keys(FLAB).filter((k) => k !== 'years' && FR.f[k].length).map((k) => ` · ${fSum(k)}`).join('');
+  const filterBar = () => Object.keys(FLAB).map((k) => { const sel = FR.f[k].map(String);
+    return `<div class="bl-ms" data-ms="${k}"><button type="button" class="bl-ms-b ${sel.length ? 'on' : ''}" aria-haspopup="true"><span>${esc(fSum(k))}</span> ▾</button><div class="bl-ms-p" hidden>
+      <div class="bl-ms-a"><b>${FLAB[k][0]}</b><button type="button" data-all>All</button><button type="button" data-done class="btn sm primary">Apply</button></div><div class="bl-ms-l">
+      ${filterOpts(k).map((o) => (o.g ? `<label class="g"><input type="checkbox" data-grp="${esc(o.kids.join(','))}" ${o.kids.every((v) => sel.includes(String(v))) ? 'checked' : ''}> ${esc(o.l)}</label>`
+        : `<label class="${o.ind ? 'ind' : ''} ${o.b ? 'b' : ''}"><input type="checkbox" value="${esc(o.v)}" ${sel.includes(String(o.v)) ? 'checked' : ''}> ${esc(o.l)}</label>`)).join('')}</div></div></div>`; }).join('');
+  function wireFilters(box, redraw) {
+    if (!box) return;
+    let open = null;
+    const apply = (ms) => { const k = ms.dataset.ms; const vals = [...ms.querySelectorAll('input[value]:checked')].map((x) => (k === 'months' ? Number(x.value) : x.value)); FR.f[k] = vals; open = null; redraw(); };
+    box.querySelectorAll('[data-ms]').forEach((ms) => {
+      const pop = ms.querySelector('.bl-ms-p');
+      ms.querySelector('.bl-ms-b').addEventListener('click', (e) => { e.stopPropagation(); const was = !pop.hidden; box.querySelectorAll('.bl-ms-p').forEach((x) => { x.hidden = true; }); if (open && open !== ms) apply(open); pop.hidden = was; open = was ? null : ms; if (was) apply(ms); });
+      pop.addEventListener('click', (e) => e.stopPropagation());
+      pop.querySelector('[data-all]').addEventListener('click', () => { pop.querySelectorAll('input').forEach((x) => { x.checked = false; }); apply(ms); });
+      pop.querySelector('[data-done]').addEventListener('click', () => apply(ms));
+      pop.querySelectorAll('[data-grp]').forEach((g) => g.addEventListener('change', () => { const kids = g.dataset.grp.split(','); pop.querySelectorAll('input[value]').forEach((x) => { if (kids.includes(x.value)) x.checked = g.checked; }); }));
+    });
+    const outside = () => { if (open && document.body.contains(open)) apply(open); document.removeEventListener('click', outside); };
+    document.addEventListener('click', outside);
+  }
 
-  function printTable(t) {
+  // ---------------------------------------------------------------- Compare: any period or dimension across, any dimension or year as the series
+  const XOPTS = [['month', 'Month'], ['quarter', 'Quarter'], ['year', 'Year'], ['premises', 'Premises'], ['centre', 'Centre'], ['company', 'Company'], ['category', 'Category'], ['subcat', 'Sub-category'], ['bill', 'Bill']];
+  const SOPTS = [['none', 'Nothing (one total)'], ['year', 'Year'], ['premises', 'Premises'], ['centre', 'Centre'], ['company', 'Company'], ['category', 'Category'], ['subcat', 'Sub-category'], ['bill', 'Bill']];
+  const MEAS = [['amount', 'Amount (RM)'], ['usage', 'Usage (kWh / m³)'], ['cpu', 'Cost per unit (RM)'], ['count', 'Number of payments']];
+  const CTYPES = [['line', 'Lines'], ['grouped', 'Bars side by side'], ['stacked', 'Stacked bars'], ['heat', 'Heat map'], ['ranked', 'Ranked bars']];
+  const PRESETS = [['pm', 'Same premises · by month'], ['py', 'Same premises · by year'], ['am', 'All premises · by month'], ['ay', 'All premises · by year']];
+  function dimOf(dim, it) {
+    if (dim === 'premises') { const p = IDX.prem.get(it.premises_id); return p ? { k: p.id, l: `${p.code} · ${p.name}`, o: p.sort_order } : { k: '-', l: 'No premises', o: 9999 }; }
+    if (dim === 'centre') { const st = siteOf(it.premises_id); if (st) return { k: st.id, l: st.name, o: S.sites.indexOf(st) }; const p = IDX.prem.get(it.premises_id); return p ? { k: `p${p.id}`, l: `${p.code} · ${p.name}`, o: 100 + p.sort_order } : { k: '-', l: 'No premises', o: 9999 }; }
+    if (dim === 'company') return { k: it.company_code, l: coName(it.company_code), o: S.companies.findIndex((c) => c.code === it.company_code) };
+    if (dim === 'category') { const t = top(it.category_id) || {}; return { k: t.id, l: t.name || '—', o: t.sort_order, c: t.color }; }
+    if (dim === 'subcat') { const c = IDX.cat.get(it.category_id) || {}; return { k: c.id, l: catName(c.id), o: (top(c.id)?.sort_order || 0) * 1000 + (c.sort_order || 0), c: c.color }; }
+    if (dim === 'bill') return { k: it.id, l: it.name, o: (top(it.category_id)?.sort_order || 0) * 1000 + it.sort_order };
+    return { k: 'all', l: 'Total', o: 0 };
+  }
+  function compareData(items, pays, yrs, inM) {
+    const c = FR.c; if (c.x === c.s) c.s = 'none';
+    const yset = yrs ? new Set(yrs) : null; const byId = new Map(items.map((i) => [i.id, i]));
+    const overlay = c.s === 'year' && (c.x === 'month' || c.x === 'quarter');
+    const xKey = (y, it) => { const yy = y.p.slice(0, 4); const mm = Number(y.p.slice(5, 7)); const q = Math.ceil(mm / 3);
+      if (c.x === 'month') return overlay ? { k: String(mm).padStart(2, '0'), l: MON[mm - 1], o: mm } : { k: y.p.slice(0, 7), l: `${MON[mm - 1]} ${yy.slice(2)}`, o: Number(yy) * 100 + mm };
+      if (c.x === 'quarter') return overlay ? { k: `Q${q}`, l: `Q${q}`, o: q } : { k: `${yy}-Q${q}`, l: `Q${q} ${yy}`, o: Number(yy) * 10 + q };
+      if (c.x === 'year') return { k: yy, l: yy, o: Number(yy) };
+      return dimOf(c.x, it); };
+    const sKey = (y, it) => (c.s === 'year' ? { k: y.p.slice(0, 4), l: y.p.slice(0, 4), o: Number(y.p.slice(0, 4)) } : c.s === 'none' ? { k: 'all', l: MEAS.find((m) => m[0] === c.measure)[1], o: 0 } : dimOf(c.s, it));
+    const X0 = new Map(); const S0 = new Map(); const A = new Map();
+    pays.forEach((y) => {
+      const it = byId.get(y.i); if (!it || (yset && !yset.has(Number(y.p.slice(0, 4)))) || !inM(y.p) || y.s === 'skipped') return;
+      if (c.measure !== 'count' && y.a == null) return;
+      const xk = xKey(y, it); const sk = sKey(y, it); X0.set(xk.k, xk); S0.set(sk.k, sk);
+      const key = `${xk.k}|${sk.k}`; const v = A.get(key) || { a: 0, u: 0, au: 0, n: 0 };
+      v.a += Number(y.a || 0); v.n += 1; if (y.u != null) { v.u += Number(y.u); v.au += Number(y.a || 0); }
+      A.set(key, v);
+    });
+    // every month / quarter / year in the selection shows, even without data
+    if (['month', 'quarter', 'year'].includes(c.x) && X0.size) {
+      const ys = yrs || [...new Set(pays.map((y) => Number(y.p.slice(0, 4))))].filter((y) => y <= yearOf(thisMonth())).sort();
+      const endP = thisMonth();
+      ys.forEach((yy) => MON.forEach((_, i) => { const p = mk(yy, i + 1); if (p > endP || !inM(p)) return; const k = xKey({ p }, null); if (!X0.has(k.k)) X0.set(k.k, k); }));
+    }
+    const val = (v) => { if (!v) return null; if (c.measure === 'amount') return v.a; if (c.measure === 'count') return v.n; if (c.measure === 'usage') return v.u || null; return v.u ? v.au / v.u : null; };
+    const xs = [...X0.values()].sort((a, b) => a.o - b.o || String(a.l).localeCompare(String(b.l)));
+    let ss = [...S0.values()].sort((a, b) => a.o - b.o || String(a.l).localeCompare(String(b.l)));
+    const cellV = (xk, sk) => val(A.get(`${xk}|${sk}`));
+    const sumOf = (list) => { const t = { a: 0, u: 0, au: 0, n: 0 }; list.forEach((v) => { if (v) { t.a += v.a; t.u += v.u; t.au += v.au; t.n += v.n; } }); return t; };
+    const rowTot = (sk) => val(sumOf(xs.map((x) => A.get(`${x.k}|${sk}`))));
+    const colTot = (xk) => val(sumOf(ss.map((s2) => A.get(`${xk}|${s2.k}`))));
+    let others = null;
+    if (ss.length > 8 && !['heat', 'ranked'].includes(c.chart)) {
+      const rank = [...ss].sort((a, b) => (rowTot(b.k) || 0) - (rowTot(a.k) || 0)); const keep = new Set(rank.slice(0, 7).map((x) => x.k));
+      others = ss.filter((x) => !keep.has(x.k)); ss = ss.filter((x) => keep.has(x.k));
+      xs.forEach((x) => { A.set(`${x.k}|__o`, sumOf(others.map((o) => A.get(`${x.k}|${o.k}`)))); }); ss.push({ k: '__o', l: `Others (${others.length})`, o: 1e9 });
+    }
+    const colors = ss.map((x, i) => (x.k === '__o' ? '#8a94a6' : (['category', 'subcat'].includes(c.s) && x.c) ? x.c : c.s === 'none' ? '#257de0' : PALETTE[i % 8][0]));
+    const unit = c.measure === 'amount' ? 'RM' : c.measure === 'cpu' ? 'cpu' : 'u';
+    const fmt = (v) => (v == null ? '' : unit === 'RM' ? m2(v) : unit === 'cpu' ? Number(v).toFixed(3) : m0(v));
+    const series = ss.map((x, i) => ({ name: x.l, color: colors[i], values: xs.map((xx) => cellV(xx.k, x.k)) }));
+    let chart = '';
+    if (!xs.length) chart = '<div class="empty small"><p>No payments match these filters.</p></div>';
+    else if (c.chart === 'line') chart = lineChart({ labels: xs.map((x) => x.l), series, unit });
+    else if (c.chart === 'grouped' || c.chart === 'stacked') chart = barChart({ labels: xs.map((x) => x.l), series: series.map((x) => ({ ...x, values: x.values.map((v) => v || 0) })), stacked: c.chart === 'stacked' && c.measure !== 'cpu', unit });
+    else if (c.chart === 'heat') { const mx = Math.max(0, ...ss.flatMap((x) => xs.map((xx) => cellV(xx.k, x.k) || 0)));
+      chart = `<div class="table-wrap no-freeze"><table class="data bl-heat"><thead><tr><th></th>${xs.map((x) => `<th class="num">${esc(x.l)}</th>`).join('')}</tr></thead><tbody>${ss.map((x) => `<tr><td><b>${esc(x.l)}</b></td>${xs.map((xx) => { const v = cellV(xx.k, x.k); return `<td class="num" style="${heat(v, mx)}">${v == null ? '' : unit === 'cpu' ? Number(v).toFixed(2) : m0(v)}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`; }
+    else { const rows = (ss.length > 1 ? ss.map((x) => [x.l, rowTot(x.k) || 0]) : xs.map((x) => [x.l, colTot(x.k) || 0])).sort((a, b) => b[1] - a[1]); chart = hbars(rows); }
+    const sName = (SOPTS.find((o) => o[0] === c.s) || [])[1]; const xName = (XOPTS.find((o) => o[0] === c.x) || [])[1];
+    const yearSeries = c.s === 'year' && ss.length > 1; const periodX = ['month', 'quarter', 'year'].includes(c.x);
+    const chgHead = yearSeries ? `vs ${ss[0].l}` : periodX && xs.length > 1 ? `${xs[0].l} → ${xs[xs.length - 1].l}` : '';
+    const rows = ss.map((x) => { const vals = xs.map((xx) => cellV(xx.k, x.k)); const tot = rowTot(x.k); let chg = '';
+      if (yearSeries && x !== ss[0]) { const b = rowTot(ss[0].k); chg = b ? `${Math.round(((tot - b) / b) * 100)}%` : ''; }
+      else if (!yearSeries && chgHead) { const f = vals[0]; const l = vals[vals.length - 1]; chg = f ? `${Math.round(((l - f) / f) * 100)}%` : ''; }
+      return [x.l, ...vals.map((v) => (v == null ? '' : v)), tot == null ? '' : tot, ...(chgHead ? [chg] : [])]; });
+    const foot = ['Total', ...xs.map((x) => colTot(x.k) ?? ''), val(sumOf([...A.entries()].filter(([k]) => !k.endsWith('|__o') || true).filter(([k]) => ss.some((s2) => k.endsWith(`|${s2.k}`))).map(([, v]) => v))) ?? '', ...(chgHead ? [''] : [])];
+    const title = `${MEAS.find((m) => m[0] === c.measure)[1]} by ${xName.toLowerCase()}${c.s !== 'none' ? `, by ${sName.toLowerCase()}` : ''}`;
+    const sub = `${yrs ? yrs.join(', ') : 'All years'}${filterSummary()}`;
+    const table = { title: `Compare · ${title}`, sub, head: [c.s === 'none' ? '' : sName, ...xs.map((x) => x.l), 'Total', ...(chgHead ? [chgHead] : [])], rows, foot, usage: unit !== 'RM', cpu: unit === 'cpu' };
+    const prevPct = (vals, i) => { if (!periodX || i === 0 || vals[i] === '' || vals[i - 1] === '' || !vals[i - 1]) return ''; const p2 = ((vals[i] - vals[i - 1]) / vals[i - 1]) * 100; return `<small class="bl-chg ${p2 > 0 ? 'up' : 'down'}">${p2 > 0 ? '+' : ''}${Math.round(p2)}%</small>`; };
+    const sel = (id, opts, v) => `<select data-c="${id}" aria-label="${id}">${opts.map(([k, l]) => `<option value="${k}" ${v === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+    const html = `<div class="bl-cmp-ctl"><label>Across ${sel('x', XOPTS, c.x)}</label><label>Compare by ${sel('s', SOPTS.filter((o) => o[0] !== c.x), c.s)}</label><label>Show ${sel('measure', MEAS, c.measure)}</label><label>Chart ${sel('chart', CTYPES, c.chart)}</label></div>
+      <div class="bl-presets"><span class="muted small">Quick views:</span>${PRESETS.map(([k, l]) => `<button type="button" class="btn sm ghost" data-preset="${k}">${esc(l)}</button>`).join('')}</div>
+      <h4 class="bl-h">${esc(title)} <small class="muted">· ${esc(sub)}</small></h4>${chart}${others ? `<p class="muted small">Others: ${esc(others.map((o) => o.l).join(', '))}</p>` : ''}
+      <div class="table-wrap no-freeze"><table class="data bl-cmpt"><thead><tr>${table.head.map((h, i) => `<th class="${i ? 'num' : ''}">${esc(h)}</th>`).join('')}</tr></thead><tbody>
+      ${rows.map((r, ri) => `<tr><td><i class="bl-dot" style="background:${esc(colors[ri])}"></i>${esc(r[0])}</td>${r.slice(1, xs.length + 1).map((v, i, arr) => `<td class="num">${fmt(v === '' ? null : v)}${prevPct(arr, i)}</td>`).join('')}<td class="num"><b>${fmt(r[xs.length + 1] === '' ? null : r[xs.length + 1])}</b></td>${chgHead ? `<td class="num">${esc(r[xs.length + 2])}</td>` : ''}</tr>`).join('') || `<tr><td colspan="${table.head.length}" class="muted">Nothing to show.</td></tr>`}</tbody>
+      <tfoot><tr>${foot.map((v, i) => `<th class="${i ? 'num' : ''}">${i === 0 ? 'Total' : v === '' ? '' : fmt(v)}</th>`).join('')}</tr></tfoot></table></div>
+      <p class="muted small">${periodX ? 'Small figures under each value: change against the period before. ' : ''}${c.measure === 'usage' || c.measure === 'cpu' ? 'Usage counts only bills where usage is recorded.' : ''}</p>`;
+    return { html, table, chart: `<h4 class="bl-h">${esc(title)}</h4><p class="muted small">${esc(sub)}</p>${chart}` };
+  }
+  function wireCompare(el, redraw) {
+    el.querySelectorAll('[data-c]').forEach((s2) => s2.addEventListener('change', () => { FR.c[s2.dataset.c] = s2.value; if (FR.c.x === FR.c.s) FR.c.s = 'none'; redraw(); }));
+    el.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => {
+      const k = b.dataset.preset; const C = X(); const onePrem = FR.f.prems.filter((v) => v !== '').length === 1;
+      if ((k === 'pm' || k === 'py') && !onePrem) { C.toast('Tick one premises in “Centre / premises” first, then tap this again.', 'err'); setTimeout(() => el.querySelector('[data-ms="prems"] .bl-ms-b')?.click(), 0); return; }
+      if (k === 'pm') Object.assign(FR.c, { x: 'month', s: 'year', chart: 'line' });
+      if (k === 'py') Object.assign(FR.c, { x: 'year', s: 'subcat', chart: 'stacked' });
+      if (k === 'am') { Object.assign(FR.c, { x: 'month', s: 'premises', chart: 'heat' }); if (!FR.f.years.length) FR.f.years = [String(yearOf(thisMonth()) - (Number(thisMonth().slice(5, 7)) <= 2 ? 1 : 0))]; }
+      if (k === 'ay') Object.assign(FR.c, { x: 'premises', s: 'year', chart: 'grouped' });
+      redraw();
+    }));
+  }
+  function lineChart({ labels, series, unit = 'RM', height = 260 }) {
+    const W = 760; const H = height; const L = 50; const R = 10; const T = 10; const B = 26;
+    const all = series.flatMap((s) => s.values.filter((v) => v != null)); const max = niceMax(Math.max(0, ...all)); const pw = W - L - R; const ph = H - T - B; const band = pw / Math.max(1, labels.length);
+    const y = (v) => T + ph - (v / max) * ph; const xc = (i) => L + band * i + band / 2; const step = Math.ceil(labels.length / 14);
+    let g = [0, 0.25, 0.5, 0.75, 1].map((f) => f * max).map((t) => `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" class="bl-grid"/><text x="${L - 6}" y="${y(t) + 3.5}" class="bl-ax" text-anchor="end">${short(t)}</text>`).join('');
+    labels.forEach((lab, i) => { if (i % step === 0) g += `<text x="${xc(i)}" y="${H - 8}" class="bl-ax" text-anchor="middle">${esc(lab)}</text>`; });
+    g += `<line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" class="bl-base"/>`;
+    series.forEach((s) => { let d = ''; let pen = false; s.values.forEach((v, i) => { if (v == null) { pen = false; return; } d += `${pen ? 'L' : 'M'}${xc(i).toFixed(1)},${y(v).toFixed(1)}`; pen = true; });
+      g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+      if (labels.length <= 40) s.values.forEach((v, i) => { if (v != null) g += `<circle cx="${xc(i)}" cy="${y(v)}" r="3.5" fill="${s.color}" stroke="var(--card)" stroke-width="2"/>`; }); });
+    labels.forEach((_, i) => { g += `<rect x="${L + band * i}" y="${T}" width="${band}" height="${ph}" fill="transparent" data-bi="${i}"/>`; });
+    const id = `lc${Math.random().toString(36).slice(2, 8)}`; CHARTS[id] = { labels, series: series.map((s) => ({ ...s, values: s.values.map((v) => v ?? 0) })), stacked: false, unit };
+    return `<div class="bl-chart" data-chart="${id}">${legend(series)}<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Line chart">${g}</svg></div>`;
+  }
+
+  function printTable(t, chartHtml) {
     if (!t) return; const C = X();
     const rows = t.rows; const per = 30; const parts = []; for (let i = 0; i < Math.max(1, rows.length); i += per) parts.push(rows.slice(i, i + per));
-    const fmt = (v) => (typeof v === 'number' ? (v === 0 ? '' : t.usage ? m0(v) : m2(v)) : esc(String(v ?? '').trim()));
+    const fmt = (v) => (typeof v === 'number' ? (v === 0 ? '' : t.cpu ? v.toFixed(3) : t.usage ? m0(v) : m2(v)) : esc(String(v ?? '').trim()));
     const ind = rows.some((r) => /^\s{3}/.test(String(r[0])));
-    C.docOverlay(`${t.title} · MyEden Group`, parts.map((ch, k) => `<section class="sheet bl-land"><div class="bl-ph"><b>MyEden Group · Company Bills</b><span>${esc(t.title)}</span></div>
+    const pre = chartHtml ? [`<section class="sheet bl-land"><div class="bl-ph"><b>MyEden Group · Company Bills</b><span>${esc(t.title)}</span></div><div class="bl-pchart">${chartHtml}</div></section>`] : [];
+    C.docOverlay(`${t.title} · MyEden Group`, pre.concat(parts.map((ch, k) => `<section class="sheet bl-land"><div class="bl-ph"><b>MyEden Group · Company Bills</b><span>${esc(t.title)}</span></div>${t.sub ? `<p class="bl-psub">${esc(t.sub)}</p>` : ''}
       <table class="bl-pt"><thead><tr>${t.head.map((h, i) => `<th class="${i ? 'n' : ''}">${esc(h)}</th>`).join('')}</tr></thead><tbody>
       ${ch.map((r) => (r.length === 1 ? `<tr class="g"><td colspan="${t.head.length}">${esc(r[0])}</td></tr>` : `<tr class="${ind && !/^\s{3}/.test(r[0]) ? 's' : ''}">${r.map((v, i) => `<td class="${i ? 'n' : ''}">${fmt(v)}</td>`).join('')}</tr>`)).join('')}</tbody>
       ${k === parts.length - 1 && t.foot ? `<tfoot><tr>${t.foot.map((v, i) => `<th class="${i ? 'n' : ''}">${fmt(v)}</th>`).join('')}</tr></tfoot>` : ''}</table>
-      <div class="bl-pf"><span>Printed ${esc(new Date().toLocaleString('en-GB'))}</span><span>Page ${k + 1} of ${parts.length}</span></div></section>`));
+      <div class="bl-pf"><span>Printed ${esc(new Date().toLocaleString('en-GB'))}</span><span>Page ${k + 1} of ${parts.length}</span></div></section>`)));
   }
   async function excelReport(tables) {
     const C = X(); const EX = await C.rpLib('ExcelJS', 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js');
@@ -666,13 +835,13 @@
       const ws = wb.addWorksheet(nm, { views: [{ state: 'frozen', ySplit: 3, xSplit: 1 }] });
       ws.pageSetup = { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 } };
       ws.getCell('A1').value = t.title; ws.getCell('A1').font = { bold: true, size: 14, color: { argb: 'FF13294B' } };
-      ws.getCell('A2').value = `MyEden Group · Company Bills · ${new Date().toLocaleString('en-GB')}`; ws.getCell('A2').font = { color: { argb: 'FF555555' }, size: 9 };
+      ws.getCell('A2').value = `MyEden Group · Company Bills · ${t.sub ? `${t.sub} · ` : ''}${new Date().toLocaleString('en-GB')}`; ws.getCell('A2').font = { color: { argb: 'FF555555' }, size: 9 };
       const h = ws.getRow(3); t.head.forEach((x, i) => { const c = h.getCell(i + 1); c.value = x; c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF13294B' } }; c.alignment = { horizontal: i ? 'center' : 'left', vertical: 'middle', wrapText: true }; });
       let r = 4;
       for (const row of t.rows) {
         const R = ws.getRow(r++);
         if (row.length === 1) { R.getCell(1).value = row[0]; R.font = { bold: true, color: { argb: 'FF13294B' } }; R.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEEF3FA' } }; continue; }
-        row.forEach((v, i) => { const c = R.getCell(i + 1); c.value = typeof v === 'number' ? v : String(v ?? '').replace(/^\s{3}/, '   '); if (typeof v === 'number') c.numFmt = t.usage ? '#,##0' : '#,##0.00'; if (i) c.alignment = { horizontal: 'right' }; });
+        row.forEach((v, i) => { const c = R.getCell(i + 1); c.value = typeof v === 'number' ? v : String(v ?? '').replace(/^\s{3}/, '   '); if (typeof v === 'number') c.numFmt = t.cpu ? '0.000' : t.usage ? '#,##0' : '#,##0.00'; if (i) c.alignment = { horizontal: 'right' }; });
         if (!/^\s{3}/.test(String(row[0])) && t.rows.some((x) => /^\s{3}/.test(String(x[0])))) R.font = { bold: true };
       }
       if (t.foot) { const R = ws.getRow(r); t.foot.forEach((v, i) => { const c = R.getCell(i + 1); c.value = typeof v === 'number' ? v : v; if (typeof v === 'number') c.numFmt = '#,##0.00'; c.font = { bold: true }; c.border = { top: { style: 'thin' } }; }); }
