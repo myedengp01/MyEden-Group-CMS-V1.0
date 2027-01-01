@@ -188,7 +188,7 @@
   async function loadNotices() { try { state.notices = await API.rpc('cms_my_notices'); drawBell(); } catch (e) { /* reminders only */ } }
   const noticeTasks = () => (state.notices || []).map((n) => ({ ic: n.kind === 'esign' ? 'file-check' : 'bell', tone: 'violet', title: n.title, sub: `${n.body}${n.at ? ` · ${dShort(n.at)}` : ''}`, href: n.href || '#/dashboard', nt: String(n.id) }));
   function tasksFromDash(d) {
-    const t = [...noticeTasks(), ...selfTasks(), ...itemTasks(), ...attTasks(), ...leaveTasks(), ...apprTasks(), ...certTasks(), ...rwTasks(), ...rwIncTasks(), ...letterTasks()];
+    const t = [...noticeTasks(), ...selfTasks(), ...itemTasks(), ...attTasks(), ...leaveTasks(), ...apprTasks(), ...certTasks(), ...rwTasks(), ...rwIncTasks(), ...letterTasks(), ...(window.CMS_TASKS_EXTRA || []).flatMap((f) => { try { return f() || []; } catch (e) { return []; } })];
     if (state.selfPending && can('selfservice.profile')) t.push({ ic: 'users', tone: 'violet', title: `${num(state.selfPending)} profile changes to approve`, sub: 'Sent by staff from My Profile', href: '#/people/selfservice?tab=requests' });
     if (!d) return t;
     const bs = d.claims_by_stage || {};
@@ -13062,6 +13062,9 @@
     el.innerHTML = `<section class="card coming"><div class="coming-art">${icon('lock')}</div><div><h3>You do not have access to this page</h3><p>Ask an Admin or Super Admin to give you access.</p><div class="btn-row"><a class="btn primary" href="#/dashboard">Back to the dashboard</a></div></div></section>`;
   }
 
+  // v2027.01.01: pages in their own files (js/bills.js …) use these shared helpers, and add their pages to window.CMS_PAGES_EXTRA
+  window.CMSX = { $, $$, esc, modal, confirmBox, toast, loading, errorCard, pageHead, wireRetry, num, money, mval, fmtDate, dShort, dtShort, download, docOverlay,
+    can, state, API, render, drawBell, coShort, isSuper, rpLib, fitTables: () => queueFit() };
   const LIVE = {
     dashboard: dashboardPage, people: peoplePage, 'people/former': peoplePage, org: orgPage, 'admin/companies': orgPage, approvals: approvalsPage,
     'payroll/companies': payingPage, 'payroll/increments': incrementsPage, 'time/hours': hoursPage,
@@ -13153,7 +13156,7 @@
     document.title = `${item.label} · MyEden Group CMS V1.0`;
     window.scrollTo(0, 0);
     if (!canRoute(item.route) || ((item.route === 'admin/export' || item.route === 'admin/sync') && !isSuper())) { noAccessPage(holder); return; }
-    try { await (LIVE[item.route] || modulePage)(item, holder); }
+    try { await (LIVE[item.route] || window.CMS_PAGES_EXTRA?.[item.route] || modulePage)(item, holder); }
     catch (e) { if (id === state.renderId) { holder.innerHTML = errorCard(e.message); wireRetry(holder); } }
   }
 
@@ -13273,7 +13276,7 @@
     if (!state.access || (!state.access.roles.length && !hasSelf())) { noRoleScreen(); return; }
     const cur = location.hash.replace(/^#\/?/, '').split('?')[0] || 'dashboard';
     if (fresh && !canRoute(cur)) history.replaceState(null, '', `${location.pathname}${location.search}#/${homeRoute()}`);   // signed in somewhere this login cannot open
-    buildShell(); render(); loadIncrSummary(); loadRecruitSummary(); loadResignSummary(); loadPayApproval(); loadSelfPending(); loadItemsPending(); loadAttPending(); loadLeavePending(); loadApprPending(); loadCertsPending(); loadRwPending(); loadRwIncPending(); loadLettersPending(); loadLoecPending(); loadNotices(); drawBell();
+    buildShell(); render(); loadIncrSummary(); loadRecruitSummary(); loadResignSummary(); loadPayApproval(); loadSelfPending(); loadItemsPending(); loadAttPending(); loadLeavePending(); loadApprPending(); loadCertsPending(); loadRwPending(); loadRwIncPending(); loadLettersPending(); loadLoecPending(); loadNotices(); (window.CMS_ON_LOGIN || []).forEach((f) => { try { f(); } catch (e) { /* reminders only */ } }); drawBell();
     if (canRoute('dashboard') && (location.hash.replace(/^#\/?/, '').split('?')[0] || 'dashboard') !== 'dashboard') API.rpc('cms_dashboard').then((d) => { state.dash = d; drawBell(); }).catch(() => {});
   }
 

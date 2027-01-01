@@ -93,6 +93,13 @@ window.CMS_MENU = [
       { route: 'purchasing/reports', label: 'Reports', phase: 4, live: true, desc: 'Spending by company, category, department, event, month and day; bank movements; petty cash with reimburse / return; late settlements; receipt issues; statements; Excel.' },
       { route: 'purchasing/settings', label: 'Settings', phase: 4, live: true, desc: 'Approval limits, quotations, tolerance, company bank accounts, expense categories and purchasing members.' },
     ] },
+    { group: 'Finance', icon: 'receipt', items: [
+      { route: 'bills', label: 'Company Bills', phase: 4, live: true, desc: 'Recurring company bills by month — rent, electricity, water, sewage, internet, mobile and loans: what is due, what is paid, overdue and unusual amounts. Record payments with adjustments, bills and receipts.' },
+      { route: 'bills/calendar', label: 'Payment Calendar', phase: 4, live: true, desc: 'Every bill on its due day, month by month, coloured by paid, due soon and overdue.' },
+      { route: 'bills/reports', label: 'Bills Reports & Charts', phase: 4, live: true, desc: 'Spending by category and month, utility comparison (this year against last, each premises, cost per unit), month comparison, the year grid, cost per premises, loans and the rent roll. Excel and Print / PDF.' },
+      { route: 'bills/budget', label: 'Budgets & Forecast', phase: 4, live: true, desc: 'A yearly budget per category with an alert at 90%, the forecast for the year and the bills coming in the next 6 months.' },
+      { route: 'bills/setup', label: 'Bills Set-up', phase: 4, live: true, desc: 'The bills themselves (rental, loan, utility and telco details, price history), premises, categories and settings.' },
+    ] },
     { group: 'Payroll', icon: 'wallet', badge: 'V2.0', items: [
       { route: 'payroll', label: 'Monthly Payroll', phase: 6, live: true, desc: 'Each month\'s payroll: hours, overtime, allowances and deductions, EPF / SOCSO / EIS and PCB, then save, finalise and (with permission) reopen.' },
       { route: 'payroll/reports', label: 'Payslips & Reports', phase: 6, live: true, desc: 'From finalised months: payslips, monthly summary, payment list, EPF, SOCSO & EIS and PCB lists, year to date, EA forms and allowance entitlements. Print, save as PDF or download Excel.' },
@@ -163,5 +170,6 @@ window.CMS_MODULE_OF = {
   'leave/al-calculator': 'leave', calendar: 'leave', 'leave/closures': 'leave', 'leave/holiday-check': 'leave', 'leave/parental': 'leave', 'leave/year-end': 'leave', 'leave/import': 'leave', 'leave/audit': 'leave', 'leave/kpi': 'leave', time: 'payroll', 'time/part-time': 'payroll', 'time/hours': 'people',
   'settings/org': 'payroll.settings', 'settings/lists': 'payroll.settings', 'settings/payment-types': 'payroll.settings',
   'settings/statutory': 'payroll.settings', 'settings/holidays': 'payroll.settings', 'settings/policies': 'payroll.settings',
+  bills: 'bills', 'bills/calendar': 'bills', 'bills/reports': 'bills', 'bills/budget': 'bills', 'bills/setup': 'bills',
   'admin/roles': 'admin.roles', 'admin/companies': 'admin.companies', 'admin/audit': 'admin.audit', 'admin/export': 'admin.export', 'admin/sync': 'admin.export',
 };
