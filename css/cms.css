@@ -1808,3 +1808,7 @@ th.chk-col, td.chk-col { width: 34px; }
 .rp-pp .rp-signl { margin-top: 3mm !important; color: #5c6a82; font-size: 7pt; display: flex; justify-content: space-between; }
 .rp-pp .rp-foot { margin-top: 3mm !important; }
 .warn-t { color: #b85a0a; font-weight: 700; }
+/* resignation: probation leave brought forward (v2027.01.01) */
+.rs-pbf { display: flex; flex-direction: column; gap: 4px; } .rs-pbf > span { font-size: 13px; font-weight: 600; }
+.rs-pbf-row { display: flex; gap: 8px; align-items: center; } .rs-pbf-row select { flex: 1; min-width: 0; }
+.rs-pbf-d { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; } .rs-pbf-d input { width: 5.5em; }

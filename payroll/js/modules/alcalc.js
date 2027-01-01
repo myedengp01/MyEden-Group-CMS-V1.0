@@ -150,6 +150,8 @@ export async function render(el, ctx, params, query) {
     ].filter(Boolean);
     res.append(h('table', { class: 'data', style: 'margin-top:1rem;max-width:900px' }, h('tbody', {}, rows.map(([k, v]) => h('tr', {}, h('th', { style: 'width:16rem;text-align:left' }, k), h('td', {}, v))))),
       ...(c.errors || []).map((x) => h('p', { class: 'small bad' }, x)), ...(c.notes || []).map((x) => h('p', { class: 'small muted' }, x)),
+      // v2027.01.01: leave earned on probation last year, not brought forward — can be included when the resignation is recorded
+      c.probAvail ? h('p', { class: 'small note warn' }, `Plus ${c.probAvail.days} day(s) of ${c.probAvail.year} annual leave earned during probation, not brought forward by the policy (${c.probAvail.earned} earned, ${c.probAvail.taken} taken). It can be included when the resignation is recorded on the person's profile.`) : null,
       !amt ? h('p', { class: 'small muted' }, 'Enter the basic salary to see the amounts.') : null,
       p && rctx && !rctx.hasHolidays ? h('p', { class: 'small muted' }, `No public holidays are entered for ${rctx.years.join(' / ')} (Settings › Holidays), so none are skipped.`) : null);
     if (p && mid && c.ok) {

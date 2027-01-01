@@ -114,6 +114,14 @@ export function resignCalc(input, policy) {
   const alAtX = !split ? alRaw : (d) => { const a = alRaw(d); if (!a || String(d).slice(0, 4) === yS) return a; return { ...a, balance: r2(a.balance - (a.carried || 0)), carried: 0 }; };
   if (split) input = { ...input, alAt: alAtX };
   const alPrev = split ? alRaw(`${yS}-12-31`) : null;
+  // v2027.01.01: annual leave earned on probation in the year before employment ends (not brought forward by the policy) can be included
+  // in the final settlement: HR chooses, default not included (CLC 1 Jan 2027). It then follows the annual leave choice (pay / offset / deduct).
+  const probAvail = input.probPrev ? input.probPrev(cap) : null;
+  const probBf = probAvail ? r2(Math.max(0, Math.min(Number(input.probInclude) || 0, probAvail.days))) : 0;
+  if (probBf > 0) {
+    const inner = input.alAt; const yB = String(probAvail.year + 1);
+    input = { ...input, alAt: (d) => { const a = inner(d); if (!a || String(d).slice(0, 4) !== yB) return a; return { ...a, balance: r2(a.balance + probBf), carried: r2((a.carried || 0) + probBf), probBf }; } };
+  }
   // offset with no earlier last day chosen: the leave fills the last working days of the notice, counted back from its end
   let back = null;
   if (alUse0 === 'offset' && !input.lastPhysical && input.alAt) {
@@ -182,9 +190,10 @@ export function resignCalc(input, policy) {
     owed: finalEst !== null && finalEst < 0 ? r2(-finalEst) : 0,
     arrangement: alUse === 'offset' && W.days > 0 ? (end < noticeEnd ? 'in_lieu' : 'offset') : (end < noticeEnd ? 'in_lieu' : 'full'),
     release, decision: choice, earlyRelease: !!release,
-    split, yearCurrent: yS, requestedLast: reqLast, requestedNotice: input.requestedNotice || null, extensionDecision: decision, alPrev: alPrev ? { ...alPrev, balance: r2(alPrev.balance) } : null,
+    split, probAvail, probBf, probYear: probAvail ? probAvail.year : null, yearCurrent: yS, requestedLast: reqLast, requestedNotice: input.requestedNotice || null, extensionDecision: decision, alPrev: alPrev ? { ...alPrev, balance: r2(alPrev.balance) } : null,
   });
-  if (split && alPrev) out.notes.push(`The notice runs into ${Number(yS) + 1}: the ${yS} balance (${num(r2(alPrev.balance))} day(s)) is cleared by 31 Dec ${yS} or paid in the January ${Number(yS) + 1} payroll; the final salary covers ${Number(yS) + 1} leave only.`);
+  if (probBf > 0) out.notes.push(`${num(probBf)} day(s) of ${probAvail.year} annual leave earned during probation (not brought forward by the policy) are included in the ${probAvail.year + 1} balance and settled with it.`);
+  if (split && alPrev && !(probBf > 0 && probAvail.year === Number(yS))) out.notes.push(`The notice runs into ${Number(yS) + 1}: the ${yS} balance (${num(r2(alPrev.balance))} day(s)) is cleared by 31 Dec ${yS} or paid in the January ${Number(yS) + 1} payroll; the final salary covers ${Number(yS) + 1} leave only.`);
   out.fields = letterFields(out, input);
   return out;
 }
@@ -217,7 +226,10 @@ export function letterFields(c, input) {
           requested_notice_period: c.requestedNotice || periodText(c.noticeStart, c.requestedLast), ...(c.extensionDecision ? { notice_extension: c.extensionDecision } : {}) }
       : c.noticeEnd !== c.noticeEndPolicy ? { requested_last_date: longDate(c.noticeEnd), requested_last_day: dayName(c.noticeEnd),
       requested_notice_period: periodText(c.noticeStart, c.noticeEnd), ...(c.noticeEnd > c.noticeEndPolicy ? { notice_extension: 'accepted' } : {}) } : {}),
-    al_split: c.split ? 'yes' : 'no',
+    // v2027.01.01: probation leave brought forward — the earlier year's balance is then part of the final-year figures (one table)
+    al_split: c.split && !(c.probBf > 0 && c.probYear === Number(c.yearCurrent)) ? 'yes' : 'no',
+    al_probation_bf: c.probBf > 0 ? 'yes' : 'no', al_bf_year: c.probBf > 0 ? String(c.probYear) : '', al_bf_days: c.probBf > 0 ? num(c.probBf) : '',
+    al_bf_text: c.probBf > 0 ? `The total accrued annual leave includes ${num(c.probBf)} day${c.probBf === 1 ? '' : 's'} of annual leave earned in ${c.probYear} during your probation, which is not brought forward under the Company's leave policy and is included in this calculation.` : '',
     ...(c.split ? { al_year_current: c.yearCurrent, al_year_next: String(Number(c.yearCurrent) + 1), al_balance_current: c.alPrev ? num(c.alPrev.balance) : '',
       al_current_payout_month: `January ${Number(c.yearCurrent) + 1}`, al_next_period: `1 January ${Number(c.yearCurrent) + 1} to ${longDate(c.employmentEnd)}` } : {}),
   };
@@ -253,7 +265,8 @@ export function calcSnapshot(c) {
     al_balance: c.al ? c.al.balance : null, al_asof: c.al?.asOf || null, al_entitled: c.al ? c.al.entitled : null, al_taken: c.al ? c.al.taken : null,
     offset_days: c.offset?.days || 0, offset_from: c.offset?.from || null, offset_to: c.offset?.to || null, payout_days: c.payoutDays, al_amount: c.alAmount,
     short_days: c.short.calendar || 0, short_working: c.short.working || 0, short_from: c.short.from, notice_amount: c.noticeAmount, net: c.net,
-    last_month_basic: c.lastMonthBasic, final_estimate: c.finalEst, owed: c.owed, arrangement: c.arrangement };
+    last_month_basic: c.lastMonthBasic, final_estimate: c.finalEst, owed: c.owed, arrangement: c.arrangement,
+    prob_bf_days: c.probBf || 0, prob_bf_year: c.probBf > 0 ? c.probYear : null, al_carried: c.al ? c.al.carried || 0 : null };
 }
 
 /** "12 days per annum", or one line per service band when the band changes during the final year. */

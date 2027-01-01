@@ -11499,7 +11499,8 @@
           const lastIn = r.calc && 'input_last' in r.calc ? r.calc.input_last : (r.al_use === 'offset' && r.employment_end === r.notice_end ? null : r.last_physical_day);
           resignC = C.calc({ letterDate: r.letter_date, noticeStart: r.notice_start, lastPhysical: lastIn || null, alUse: r.al_use, payer: r.notice_payer,
             ...(r.notice_decision ? { decision: r.notice_decision, agreedLast: r.agreed_last_day || null } : { noticeEnd: r.notice_agreed ? r.notice_end : null }),
-            requestedLast: r.requested_last_day || null, requestedNotice: r.requested_notice || null, extensionDecision: r.extension_decision || null });
+            requestedLast: r.requested_last_day || null, requestedNotice: r.requested_notice || null, extensionDecision: r.extension_decision || null,
+            probInclude: Number(r.calc?.prob_bf_days) || 0 });
         } catch (e) { resignC = null; } }
         if (resignFor !== personId) return;
         if (resignC && editable && resignFill(false)) { drawFields(); later(); }
@@ -12171,7 +12172,7 @@
       ['Last physical working day', `<b>${isoDay(c.lastPhysical)}</b>`],
       c.offset?.days > 0 ? ['Annual leave used up (offset)', `${c.offset.days} day${c.offset.days === 1 ? '' : 's'}: ${dShort(c.offset.from)}${c.offset.to !== c.offset.from ? ` – ${dShort(c.offset.to)}` : ''}`] : null,
       ['Employment ends', `<b>${isoDay(c.employmentEnd)}</b>`],
-      A ? ['Annual leave balance at the end', `<b>${m2(A.balance)}</b> day(s) <span class="muted small">(earned ${m2((A.entitled || 0) + (A.carried || 0))}${A.carried ? ` incl. ${m2(A.carried)} carried` : ''}, taken ${m2(A.taken)}${A.mode === 'pt' ? ' · part-time rules' : A.mode === 'casual' ? ' · casual: no paid leave' : ''})</span>`]
+      A ? ['Annual leave balance at the end', `<b>${m2(A.balance)}</b> day(s) <span class="muted small">(earned ${m2((A.entitled || 0) + (A.carried || 0))}${c.probBf > 0 ? ` incl. ${m2(c.probBf)} from ${c.probYear} (probation)` : A.carried ? ` incl. ${m2(A.carried)} carried` : ''}, taken ${m2(A.taken)}${A.mode === 'pt' ? ' · part-time rules' : A.mode === 'casual' ? ' · casual: no paid leave' : ''})</span>`]
         : ['Annual leave balance', '<span class="muted">not available (no leave records for this year)</span>'],
       c.payoutDays != null && c.payoutDays !== 0 ? [c.payoutDays < 0 ? 'Annual leave taken in advance (deducted)' : 'Annual leave paid out', `${m2(Math.abs(c.payoutDays))} day(s) × ${amounts ? `RM ${m2(c.orp)}` : 'daily rate'}${amounts ? ` = <b>${rmS(c.alAmount)}</b>` : ''}`] : null,
       ['Notice not served', S.calendar ? `<b>${S.calendar} calendar day${S.calendar === 1 ? '' : 's'}</b> (${dShort(S.from)} – ${dShort(S.to)}) · ${esc(PAYER.find(([k]) => k === c.payer)?.[1] || '')}${amounts && !c.hourly ? `<br><span class="muted small">${S.parts.map((p) => `${esc(new Date(`${p.month}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }))}: ${p.days} × RM ${m2(p.rate)} (basic ÷ ${p.of})`).join(' · ')}</span>` : ''}${amounts && c.hourly ? `<br><span class="muted small">${S.working} working day(s) × RM ${m2(c.orp)} (hourly pay)</span>` : ''}${amounts && c.payer !== 'waived' ? ` = <b>${rmS(c.noticeSigned)}</b>` : ''}` : 'None — served in full'],
@@ -12193,7 +12194,8 @@
       nd: rec.notice_decision || (rec.extension_decision === 'accepted' ? 'requested' : rec.notice_agreed ? 'other' : rec.id ? 'contract' : ''),
       agreed: rec.notice_decision === 'other' ? rec.agreed_last_day || '' : !rec.notice_decision && rec.notice_agreed && rec.extension_decision !== 'accepted' ? rec.notice_end : '',
       req: rec.requested_last_day || '', reqn: rec.requested_notice || '', last: preset.last ?? (rec.id && rec.last_physical_day !== rec.notice_end && !(rec.al_use === 'offset' && rec.employment_end === rec.notice_end) ? rec.last_physical_day : ''),
-      al: preset.al || rec.al_use || 'payout', payer: preset.payer || rec.notice_payer || 'employee', waived: rec.waived_by || '', note: rec.note || '' };
+      al: preset.al || rec.al_use || 'payout', payer: preset.payer || rec.notice_payer || 'employee', waived: rec.waived_by || '', note: rec.note || '',
+      pbf: Number(rec.calc?.prob_bf_days) > 0 ? 'yes' : 'no', pbfd: Number(rec.calc?.prob_bf_days) > 0 ? String(rec.calc.prob_bf_days) : '' };
     // the notice-not-served choice was saved for real only when the record already had days not served; otherwise an early release starts as waived
     let payerSet = !!preset.payer || Number(rec.calc?.short_days) > 0;
     const opt = (list, cur, blank) => `${blank != null ? `<option value="">${esc(blank)}</option>` : ''}${list.map(([v, l]) => `<option value="${esc(v)}" ${String(cur ?? '') === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}`;
@@ -12202,6 +12204,7 @@
     const agreedOf = (f) => (f.nd.value === 'requested' ? f.req.value || null : f.nd.value === 'other' ? f.agreed.value || null : null);
     const inputs = (f) => ({ letterDate: f.letter.value, noticeStart: f.start.value || null, decision: f.nd.value || 'contract', agreedLast: agreedOf(f),
       lastPhysical: f.last.value || null, alUse: f.al.value, payer: f.payer.value,
+      probInclude: f.pbf.value === 'yes' ? Number(f.pbfd.value) || 0 : 0,
       requestedLast: f.req.value || null, requestedNotice: f.reqn.value.trim() || null });
     // the older accepted / declined value for a LONGER notice the employee asked for (the letter wording still uses it)
     const extDec = (f, c) => (f.req.value && c.noticeEndPolicy && f.req.value > c.noticeEndPolicy ? (f.nd.value === 'requested' || (f.nd.value === 'other' && f.agreed.value === f.req.value) ? 'accepted' : 'declined') : null);
@@ -12217,6 +12220,10 @@
           <label class="fld" data-agreed ${v0.nd === 'other' ? '' : 'hidden'}><span>Last day agreed with the employee</span><input type="date" name="agreed" value="${esc(v0.agreed)}"></label>
           <label class="fld"><span>Last physical working day <small class="muted">— blank = works to the last day</small></span><input type="date" name="last" value="${esc(v0.last)}"></label>
           <label class="fld"><span>Annual leave balance</span><select name="al">${opt(AL_USE, v0.al)}</select></label>
+          <div class="fld fld-2 rs-pbf" data-pbf hidden><span>Leave earned on probation in <b data-pbfy></b> <small class="muted">— not brought forward (carry-forward is for confirmed staff)</small></span>
+            <div class="rs-pbf-row"><select name="pbf" aria-label="Probation leave">${opt([['no', 'Not included (leave earned on probation is not brought forward)'], ['yes', 'Include in the final year\'s balance (then paid / offset / deducted as chosen above)']], v0.pbf)}</select>
+            <label class="rs-pbf-d"><input type="number" name="pbfd" min="0" step="0.5" value="${esc(v0.pbfd)}" aria-label="Days to include"> <span>day(s)</span></label></div>
+            <small class="muted" data-pbfinfo></small></div>
           <label class="fld" data-payer><span>Notice not served</span><select name="payer">${opt(PAYER, v0.payer)}</select></label>
           <label class="fld fld-2" data-waived ${v0.payer === 'waived' ? '' : 'hidden'}><span>Waiving approved by</span><input name="waived" maxlength="120" value="${esc(v0.waived)}" placeholder="Name and position"></label>
           <label class="fld"><span>Reason for leaving</span><select name="reason" required>${opt((R.reasons || []).map((x) => [x.code, x.label]), emp.leaving_reason || '', 'Choose…')}</select></label>
@@ -12236,6 +12243,11 @@
             $('option[value="requested"]', f.nd).disabled = !f.req.value;
             if (f.nd.value === 'requested' && !f.req.value) f.nd.value = '';
             last = C.calc(inputs(f));
+            // v2027.01.01: leave earned on probation last year (not brought forward) — HR may include it
+            { const pa = last.probAvail; const box = $('[data-pbf]', f); box.hidden = !pa;
+              if (pa) { $('[data-pbfy]', f).textContent = String(pa.year); if (!f.pbfd.value) { f.pbfd.value = String(pa.days); last = C.calc(inputs(f)); }
+                f.pbfd.disabled = f.pbf.value !== 'yes'; f.pbfd.max = String(pa.days);
+                $('[data-pbfinfo]', f).textContent = `${pa.year}: ${m2(pa.earned)} day(s) earned, ${m2(pa.taken)} taken — ${m2(pa.days)} day(s) unused.${f.pbf.value === 'yes' && Number(f.pbfd.value) > pa.days ? ` At most ${m2(pa.days)} can be included.` : ''}`; } }
             // early release agreed: the days not served start as waived (the Company agreed); a choice made by hand stays
             if (last.earlyRelease && !payerSet && f.payer.value !== 'waived') { f.payer.value = 'waived'; $('[data-waived]', f).hidden = false; last = C.calc(inputs(f)); }
             $('[data-payer]', f).hidden = !(last.short?.calendar > 0); $('[data-waived]', f).hidden = !(last.short?.calendar > 0) || f.payer.value !== 'waived';
@@ -12255,7 +12267,7 @@
         f.reqn.addEventListener('change', () => { reqFromNotice(); run(); });
         f.req.addEventListener('change', run);
         f.payer.addEventListener('change', () => { payerSet = true; $('[data-waived]', f).hidden = f.payer.value !== 'waived'; run(); });
-        ['letter', 'start', 'agreed', 'last', 'al'].forEach((k) => { f[k].addEventListener('change', run); f[k].addEventListener('input', run); });
+        ['letter', 'start', 'agreed', 'last', 'al', 'pbf', 'pbfd'].forEach((k) => { f[k].addEventListener('change', run); f[k].addEventListener('input', run); });
         run(); setTimeout(() => f.letter.focus(), 30);
       },
       onOk: async (f) => {
@@ -12293,7 +12305,7 @@
           <dt>Last physical working day</dt><dd><b>${isoDay(rec.last_physical_day)}</b></dd>
           ${Number(cx.offset_days) > 0 ? `<dt>Annual leave used up</dt><dd>${m2(cx.offset_days)} day(s): ${dShort(cx.offset_from)} – ${dShort(cx.offset_to)}</dd>` : ''}
           <dt>Employment ends</dt><dd><b>${isoDay(rec.employment_end)}</b></dd>
-          <dt>Annual leave</dt><dd>${cx.al_balance != null ? `balance ${m2(cx.al_balance)} day(s)` : '—'}${cx.payout_days ? ` · ${cx.payout_days < 0 ? 'deducted' : 'paid out'} ${m2(Math.abs(cx.payout_days))} day(s)${cx.al_amount != null && C.salary ? ` = ${rmS(cx.al_amount)}` : ''}` : ''}</dd>
+          <dt>Annual leave</dt><dd>${cx.al_balance != null ? `balance ${m2(cx.al_balance)} day(s)${Number(cx.prob_bf_days) > 0 ? ` <span class="muted small">(incl. ${m2(cx.prob_bf_days)} from ${esc(cx.prob_bf_year)}, earned on probation)</span>` : ''}` : '—'}${cx.payout_days ? ` · ${cx.payout_days < 0 ? 'deducted' : 'paid out'} ${m2(Math.abs(cx.payout_days))} day(s)${cx.al_amount != null && C.salary ? ` = ${rmS(cx.al_amount)}` : ''}` : ''}</dd>
           <dt>Notice not served</dt><dd>${Number(cx.short_days) > 0 ? `${cx.short_days} calendar day(s) · ${esc({ employee: 'employee pays', company: 'company pays', waived: `waived${rec.waived_by ? ` (approved by ${rec.waived_by})` : ''}` }[rec.notice_payer])}${cx.notice_amount != null && C.salary && rec.notice_payer !== 'waived' ? ` = ${rmS(cx.notice_amount)}` : ''}` : 'None — served in full'}</dd>
           ${C.salary && cx.net != null ? `<dt>Net settlement</dt><dd><b class="${cx.net < 0 ? 'bad-txt' : ''}">${rmS(cx.net)}</b>${cx.owed ? ` · <b class="bad-txt">balance owed RM ${m2(cx.owed)}</b>` : ''}</dd>` : ''}
           <dt>Arrangement</dt><dd>${esc(RES_ARR[arr] || arr)}</dd>
