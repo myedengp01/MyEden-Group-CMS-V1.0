@@ -1939,3 +1939,12 @@ table.bl-grid td.num, table.bl-grid th.num { font-size: 12.5px; padding: 7px 6px
 .dtc.has .dtc-x { display: block; }
 @media (pointer: coarse) { .dtc-x { width: 28px; height: 28px; line-height: 26px; right: 6px; } .dtc > input { padding-right: 40px !important; } }
 @media print { .dtc-x { display: none !important; } }
+/* Company Bills: bills received / upload (v2027.01.02) */
+.bl-est { color: var(--mute); font-style: italic; }
+.bl-act { display: flex; gap: 4px; justify-content: flex-end; }
+td.bl-unpaid, i.bl-unpaid { font-style: italic; color: var(--mute); }
+.bl-drop { border: 2px dashed var(--line); border-radius: 14px; padding: 22px; text-align: center; }
+.bl-drop.on { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 6%, transparent); }
+.bl-drop p { margin: 6px 0; }
+.bl-upt input, .bl-upt select { height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 0 6px; font: inherit; font-size: 12.5px; max-width: 230px; }
+.bl-upt .bl-uin { width: 86px; text-align: right; }

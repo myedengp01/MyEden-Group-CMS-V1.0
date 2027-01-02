@@ -32,6 +32,10 @@
   // due day and reminder days: the bill's own, else its sub-category's, else its main category's (reminder: else the setting)
   const catDue = (catId) => { const c = IDX.cat.get(catId); if (!c) return null; return c.due_day ?? (c.parent_id ? IDX.cat.get(c.parent_id)?.due_day : null) ?? null; };
   const catRemind = (catId) => { const c = IDX.cat.get(catId); return c?.remind_days ?? (c?.parent_id ? IDX.cat.get(c.parent_id)?.remind_days : null) ?? Number(set('remind_days', 7)); };
+  const catVal = (catId, k) => { const c = IDX.cat.get(catId); if (!c) return null; return c[k] ?? (c.parent_id ? IDX.cat.get(c.parent_id)?.[k] : null) ?? null; };
+  const effOffset = (it) => it.pay_offset ?? catVal(it.category_id, 'pay_offset') ?? 0;
+  const effCycle = (it) => it.cycle_day ?? catVal(it.category_id, 'cycle_day');
+  const PAYIN = [['', 'Category default'], ['0', 'The same month as the bill'], ['1', 'The month after the bill']];
   const effDue = (it) => it.due_day ?? catDue(it.category_id);
   const effRemind = (it) => it.remind_days ?? catRemind(it.category_id);
   const ord = (n) => `${n}${[11, 12, 13].includes(n % 100) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th')}`;
@@ -80,6 +84,7 @@
   const ST = {
     paid: ['Paid', 'ok'], part: ['Part-paid', 'warn'], skipped: ['No payment', ''], paid_unknown: ['Paid · amount not recorded', 'ok'],
     overdue: ['Overdue', 'bad'], due_soon: ['Due soon', 'warn'], upcoming: ['Upcoming', 'src'], not_recorded: ['Not recorded', ''],
+    billed: ['Bill received, not paid', 'src'], to_pay: ['To pay', 'src'], awaiting: ['Awaiting bill', ''], no_bill: ['Bill not in system', 'warn'],
   };
   const stTag = (s) => { const x = ST[s] || [s, '']; return `<span class="tag ${x[1]} xs">${esc(x[0])}</span>`; };
 
@@ -168,12 +173,12 @@
   async function payDialog(row, period, after) {
     const C = X(); const it = IDX.item.get(row.item_id) || row; const y = row.payment || null;
     const adj = (y?.adjustments || []).map((a) => ({ amount: a.amount, reason: a.reason }));
-    let st = y ? (y.status === 'paid_unknown' ? 'paid' : y.status) : 'paid';
+    let st = y ? (['paid_unknown', 'billed'].includes(y.status) ? 'paid' : y.status) : 'paid';
     const unit = it.usage_unit || (IDX.cat.get(it.category_id) || {}).usage_unit || '';
-    const body = `<div class="bl-pay-head"><b>${esc(it.name)}</b><span>${esc(ml(period, true))}${row.due_date ? ` · due ${C.dShort(row.due_date)}` : ''}${row.expected != null ? ` · usually RM ${m2(row.expected)}` : ''}</span></div>
+    const body = `<div class="bl-pay-head"><b>${esc(it.name)}</b><span>${esc(ml(period, true))}${row.due_date ? ` · due ${C.dShort(row.due_date)}` : ''}${row.bill_amount != null ? ` · bill RM ${m2(row.bill_amount)}` : ''}${row.payment?.arrears ? ` · arrears on the bill RM ${m2(row.payment.arrears)}` : ''}</span></div>
       <div class="seg" data-pst>${[['paid', 'Paid'], ['part', 'Part-paid'], ['skipped', 'No payment this month']].map(([k, l]) => `<button type="button" data-v="${k}" class="${st === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="grid-2 tight" style="margin-top:12px" data-amt>
-        <label class="fld"><span>Bill amount (RM)</span><input name="base" data-money inputmode="decimal" value="${y?.base_amount != null ? m2(y.base_amount) : row.expected != null ? m2(row.expected) : ''}"></label>
+        <label class="fld"><span>Bill amount (RM)</span><input name="base" data-money inputmode="decimal" value="${y?.base_amount != null ? m2(y.base_amount) : row.bill_amount != null ? m2(row.bill_amount) : row.expected != null ? m2(row.expected) : ''}"></label>
         <label class="fld"><span>Date paid</span><input name="paid_on" type="date" data-noclear value="${esc(y?.paid_on || C.state?.todayIso || S.today)}"></label>
         <div class="fld fld-2"><span>Adjustments <small class="muted">(added to or taken off the bill, each with its reason — e.g. +200 arrears, −399 credit)</small></span><div data-adj></div>
           <button type="button" class="btn sm ghost" data-addadj>${ic('plus')} Add adjustment</button></div>
@@ -187,9 +192,9 @@
       <div class="grid-2 tight"><label class="fld"><span>Attach the bill or receipt</span><input name="files" type="file" multiple accept="image/*,application/pdf"></label>
         <label class="fld"><span>File is a</span><select name="fkind"><option value="bill">Bill</option><option value="receipt">Receipt / payment slip</option><option value="other">Other</option></select></label></div>
       ${(y?.files || []).length ? `<div class="bl-files">${y.files.map((f) => `<button type="button" class="tag src" data-open="${esc(f.path)}">${ic('file-check')}${esc(f.name || f.kind)}</button>`).join('')}</div>` : ''}
-      ${y && S.can.edit ? `<div class="btn-row"><button type="button" class="btn sm danger ghost" data-undo>Remove this payment…</button></div>` : ''}`;
+      ${y && S.can.edit ? `<div class="btn-row"><button type="button" class="btn sm danger ghost" data-undo>${y.status === 'billed' ? 'Remove this bill…' : 'Remove this payment…'}</button></div>` : ''}`;
     let saved = false;
-    await C.modal({ title: y ? 'Change payment' : 'Record payment', ok: 'Save', wide: true, body,
+    await C.modal({ title: y && y.status === 'billed' ? 'Pay bill' : y ? 'Change payment' : 'Record payment', ok: 'Save', wide: true, body,
       onOpen: (w, close) => {
         const box = w.querySelector('[data-adj]');
         const total = () => { const b = num(w.querySelector('[name=base]').value) || 0; const a = adj.reduce((s, x) => s + (num(x.amount) || 0), 0); w.querySelector('[data-total]').textContent = `RM ${m2(b + a)}`; };
@@ -219,7 +224,7 @@
         const p = { item_id: it.id || row.item_id, period, status: st, note: f.note.value };
         if (st !== 'skipped') {
           Object.assign(p, { base_amount: num(f.base.value), paid_on: f.paid_on.value, reference: f.reference.value, method: f.method.value, bill_date: f.bill_date.value,
-            usage: f.usage ? f.usage.value : '', adjustments: adj.filter((a) => String(a.amount).trim() !== '').map((a) => ({ amount: num(a.amount), reason: a.reason })) });
+            usage: f.usage ? f.usage.value : (y?.usage ?? ''), adjustments: adj.filter((a) => String(a.amount).trim() !== '').map((a) => ({ amount: num(a.amount), reason: a.reason })) });
           if (p.base_amount == null) throw new Error('Enter the bill amount.');
           if (p.adjustments.some((a) => a.amount == null)) throw new Error('An adjustment amount is not a number.');
           if (p.adjustments.some((a) => !String(a.reason || '').trim())) throw new Error('Give the reason for each adjustment.');
@@ -251,7 +256,7 @@
             const det = (DETAIL[k] || []).map(([key, lab, type]) => kv(lab, it.details?.[key] == null || it.details[key] === '' ? '' : type === 'date' ? C.dShort(it.details[key]) : type === 'money' ? `RM ${m2(it.details[key])}` : esc(it.details[key]))).join('');
             box.innerHTML = `<div class="bl-kv">${kv('Category', esc(catName(it.category_id)))}${kv('Premises', esc(premLabel(it.premises_id)))}${kv('Paid by company', esc(coName(it.company_code)))}
                 ${kv('Provider / payee', esc(it.provider || ''))}${kv('Account no.', esc(it.account_no || ''))}${kv('Usual amount', it.amount_varies ? 'Changes every month' : it.expected_amount != null ? `RM ${m2(it.expected_amount)}` : '')}
-                ${kv('How often', esc((FREQ.find((f) => f[0] === it.frequency) || [])[1] || ''))}${kv('Due day', `${dueTxt(effDue(it))}${it.due_day == null ? ' <span class="muted small">(category default)</span>' : ''}`)}${kv('Billing cycle', esc(it.cycle_note || ''))}
+                ${kv('How often', esc((FREQ.find((f) => f[0] === it.frequency) || [])[1] || ''))}${kv('Due day', `${dueTxt(effDue(it))}${it.due_day == null ? ' <span class="muted small">(category default)</span>' : ''}`)}${kv('Billing cycle', esc([effCycle(it) ? `starts day ${effCycle(it)}` : '', it.cycle_note || ''].filter(Boolean).join(' · ')))}${kv('Paid in', effOffset(it) ? 'the month after the bill' : 'the same month as the bill')}
                 ${kv('Paid by', esc((METHODS.find((m) => m[0] === it.pay_method) || [])[1] || ''))}${kv('From', C.dShort(it.start_date))}${kv('Until', it.end_date ? C.dShort(it.end_date) : '')}
                 ${kv('Status', esc(it.status === 'active' ? 'Active' : it.status === 'paused' ? 'Paused' : `Ended${it.end_reason ? ` — ${it.end_reason}` : ''}`))}${kv('Reminder', `${effRemind(it)}${it.remind_days == null ? ' <span class="muted small">(default)</span>' : ''} days before the due day`)}
                 ${it.track_usage ? kv('Usage tracked', esc(it.usage_unit || 'yes')) : ''}${det}
@@ -356,7 +361,9 @@
         <label class="fld"><span>Reason for the change</span><input name="rate_reason" placeholder="e.g. rent review"></label></div>` : ''}
       <label class="fld"><span>How often</span><select name="frequency">${FREQ.map(([k, l]) => `<option value="${k}" ${it.frequency === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="fld"><span>Due day (1–31, 31 = end of the month) <small class="muted" data-duehint></small></span><input name="due_day" type="number" min="1" max="31" value="${esc(it.due_day ?? '')}" placeholder="category default"></label>
-      <label class="fld"><span>Billing cycle (e.g. 16th to 15th)</span><input name="cycle_note" value="${esc(it.cycle_note || '')}"></label>
+      <label class="fld"><span>Bill paid in <small class="muted" data-payhint></small></span><select name="pay_offset">${PAYIN.map(([k, l]) => `<option value="${k}" ${String(it.pay_offset ?? '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="fld"><span>Billing cycle starts on day (bill issued about then) <small class="muted" data-cychint></small></span><input name="cycle_day" type="number" min="1" max="31" value="${esc(it.cycle_day ?? '')}" placeholder="category default"></label>
+      <label class="fld"><span>Billing cycle note (e.g. 16th to 15th)</span><input name="cycle_note" value="${esc(it.cycle_note || '')}"></label>
       <label class="fld"><span>Remind this many days before <small class="muted" data-remhint></small></span><input name="remind_days" type="number" min="0" max="60" value="${esc(it.remind_days ?? '')}" placeholder="category default"></label>
       <label class="fld"><span>First month billed</span><input name="start_date" type="date" required value="${esc(it.start_date || '')}"></label>
       <label class="fld"><span>Last month billed (blank = ongoing)</span><input name="end_date" type="date" value="${esc(it.end_date || '')}"></label>
@@ -377,6 +384,8 @@
           const cu = (IDX.cat.get(f.cat.value) || {}).usage_unit; if (cu && !f.unit.value) f.unit.value = cu;
           w.querySelector('[data-duehint]').textContent = f.cat.value ? `blank = category default: ${dueTxt(catDue(f.cat.value)).replace(' of the month', '')}` : '';
           w.querySelector('[data-remhint]').textContent = f.cat.value ? `blank = default: ${catRemind(f.cat.value)} days` : '';
+          w.querySelector('[data-payhint]').textContent = f.cat.value ? `default: ${Number(catVal(f.cat.value, 'pay_offset') || 0) ? 'month after' : 'same month'}` : '';
+          w.querySelector('[data-cychint]').textContent = f.cat.value && catVal(f.cat.value, 'cycle_day') ? `default: ${catVal(f.cat.value, 'cycle_day')}` : '';
         };
         f.cat.addEventListener('change', detDraw);
         f.amt.addEventListener('input', () => { const rb = w.querySelector('[data-ratebox]'); if (rb) rb.hidden = num(f.amt.value) === (it.expected_amount != null ? Number(it.expected_amount) : null); });
@@ -385,7 +394,7 @@
       },
       onOk: async (f) => {
         const det = {}; f.querySelectorAll('[data-det]').forEach((x) => { const t = (Object.values(DETAIL).flat().find((z) => z[0] === x.dataset.det) || [])[2]; const v = x.value.trim(); if (v !== '') det[x.dataset.det] = t === 'money' || t === 'number' ? num(v) : v; });
-        const p = { id: it.id || null, name: f.name.value, category_id: f.cat.value, premises_id: f.prem.value, company_code: f.co.value, provider: f.provider.value, account_no: f.account_no.value, pay_method: f.pay_method.value,
+        const p = { id: it.id || null, cycle_day: f.cycle_day.value, pay_offset: f.pay_offset.value, name: f.name.value, category_id: f.cat.value, premises_id: f.prem.value, company_code: f.co.value, provider: f.provider.value, account_no: f.account_no.value, pay_method: f.pay_method.value,
           expected_amount: f.amt.value.trim() === '' ? '' : num(f.amt.value), amount_varies: f.varies.checked, frequency: f.frequency.value, due_day: f.due_day.value, cycle_note: f.cycle_note.value, remind_days: f.remind_days.value,
           start_date: f.start_date.value, end_date: f.end_date.value, status: f.status.value, end_reason: f.end_reason.value, track_usage: f.track.checked, usage_unit: f.unit.value, details: det, note: f.note.value };
         if (S.can.payee) Object.assign(p, { account_name: f.account_name.value, payee_bank: f.payee_bank.value, payee_account: f.payee_account.value, billing_email: f.billing_email.value });
@@ -399,85 +408,178 @@
   }
 
   // ================================================================ PAGE: Company Bills (the month board)
-  const FB = { p: null, cat: 'all', prem: 'all', co: 'all', st: 'all', q: '' };
+  // ---------------------------------------------------------------- record a bill when it arrives (utilities, telco …); it is paid later
+  async function billDialog(row, after, prefill) {
+    const C = X(); const it = IDX.item.get(row.item_id) || row; const y = row.payment && row.payment.status === 'billed' ? row.payment : null; const pf = prefill || {};
+    const unit = it.usage_unit || (IDX.cat.get(it.category_id) || {}).usage_unit || '';
+    let saved = false;
+    await C.modal({ title: y ? 'Change bill' : 'Add bill', ok: 'Save bill', wide: true,
+      body: `<div class="bl-pay-head"><b>${esc(it.name)}</b><span>Bill for ${esc(ml(row.period, true))}${row.due_date ? ` · usually due ${C.dShort(row.due_date)}` : ''}${row.estimate != null ? ` · recent bills about RM ${m2(row.estimate)}` : ''}</span></div>
+        <div class="grid-2 tight">
+          <label class="fld"><span>Bill amount — this month's charges (RM)</span><input name="base" data-money inputmode="decimal" required value="${esc(pf.base_amount ?? (y?.base_amount != null ? m2(y.base_amount) : ''))}"></label>
+          <label class="fld"><span>Arrears on the bill (RM)</span><input name="arrears" data-money inputmode="decimal" value="${esc(pf.arrears ?? (y?.arrears != null ? m2(y.arrears) : ''))}"></label>
+          <label class="fld"><span>Bill date</span><input name="bill_date" type="date" value="${esc(pf.bill_date || y?.bill_date || '')}"></label>
+          <label class="fld"><span>Pay by (due date)</span><input name="due_on" type="date" value="${esc(pf.due_on || y?.due_on || row.due_date || '')}"></label>
+          <label class="fld"><span>Usage${unit ? ` (${esc(unit)})` : ''}</span><input name="usage" inputmode="decimal" value="${esc(pf.usage ?? (y?.usage ?? ''))}"></label>
+          <label class="fld"><span>Bill no. (optional)</span><input name="bill_no" value="${esc(pf.bill_no || y?.bill_no || '')}"></label>
+        </div>
+        <label class="fld"><span>Note</span><input name="note" value="${esc(pf.note || y?.note || '')}"></label>
+        ${pf.file ? `<p class="small muted">Attached: ${esc(pf.file.name)}</p>` : '<label class="fld"><span>Attach the bill (PDF or photo)</span><input name="files" type="file" multiple accept="image/*,application/pdf"></label>'}`,
+      onOk: async (f) => {
+        const p = { item_id: it.id || row.item_id, period: row.period, base_amount: num(f.base.value), arrears: f.arrears.value.trim() === '' ? '' : num(f.arrears.value), bill_date: f.bill_date.value, due_on: f.due_on.value,
+          usage: f.usage.value.trim(), bill_no: f.bill_no.value, note: f.note.value, bill: pf.bill || undefined };
+        if (p.base_amount == null) throw new Error('Enter the bill amount.');
+        const id = await rpc('cms_bills_bill', { p });
+        const files = pf.file ? [pf.file] : [...(f.files?.files || [])];
+        if (files.length) await uploadFiles(p.item_id, row.period, id, files, 'bill');
+        saved = true;
+      } });
+    if (saved) { C.toast('Bill saved'); loadReminders(); if (after) after(); }
+    return saved;
+  }
+
+  // ---------------------------------------------------------------- "brought forward?": a month with no payment followed by about double
+  function broughtForward(D) {
+    const dis = new Set(set('bf_dismissed', []) || []); const out = [];
+    const byItem = new Map(); D.payments.forEach((y) => { if (!byItem.has(y.i)) byItem.set(y.i, new Map()); byItem.get(y.i).set(y.p, y); });
+    byItem.forEach((pm, id) => {
+      const it = IDX.item.get(id); if (!it || !['utility', 'telco'].includes(kindOf(it))) return;
+      const paid = [...pm.values()].filter((y) => ['paid', 'part'].includes(y.s) && y.a != null).sort((a, b) => (a.p < b.p ? -1 : 1)); if (paid.length < 3) return;
+      for (let p = paid[0].p; p < paid[paid.length - 1].p; p = addM(p, 1)) {
+        if (p < '2023-01-01') continue;
+        const cur = pm.get(p); if (cur && cur.s !== 'skipped') continue;
+        if (dis.has(`${id}|${p}`)) continue;
+        const nx = paid.find((y) => y.p > p); if (!nx) continue;
+        const near = paid.filter((y) => y.p !== nx.p && Math.abs(mIdx(y.p) - mIdx(nx.p)) <= 4).map((y) => Number(y.a)).sort((a, b) => a - b); if (near.length < 2) continue;
+        const med = near[Math.floor(near.length / 2)];
+        if (med > 0 && Number(nx.a) > 1.6 * med) { const missed = []; for (let q = p; q < nx.p; q = addM(q, 1)) { const c2 = pm.get(q); if (!c2 || c2.s === 'skipped') missed.push(q); }
+          out.push({ it, missed: p, count: missed.length, next: nx.p, amount: Number(nx.a), med }); p = addM(nx.p, -1); }
+      }
+    });
+    return out.sort((a, b) => (a.missed < b.missed ? 1 : -1));
+  }
+  async function splitBack(f, after) {
+    const C = X(); const share = Math.max(0.01, Math.round(((f.amount - f.med) / Math.max(1, f.count)) * 100) / 100);
+    const ok = await C.modal({ title: 'Split back a brought-forward payment', ok: 'Split back',
+      body: `<p class="confirm-txt"><b>${esc(f.it.name)}</b>: nothing was recorded for <b>${esc(ml(f.missed, true))}</b>, and <b>${esc(ml(f.next, true))}</b> was RM ${m2(f.amount)} (usually about RM ${m2(f.med)}).
+        The amount below is moved back to ${esc(ml(f.missed, true))} as paid together with ${esc(ml(f.next, true))}; ${esc(ml(f.next, true))} keeps the rest. The total stays RM ${m2(f.amount)}.</p>
+        <label class="fld"><span>Amount to move back to ${esc(ml(f.missed))} (RM)</span><input name="s" data-money inputmode="decimal" value="${m2(share)}" required></label>`,
+      onOk: async (fm) => { await rpc('cms_bills_split_back', { p_item: f.it.id, p_missed: f.missed, p_next: f.next, p_share: num(fm.s.value) }); } });
+    if (ok) { C.toast('Split back'); if (after) after(); }
+  }
+
+  // ================================================================ PAGE: Company Bills (the month board)
+  const FB = { p: null, view: 'due', st: 'all', q: '', f: { cats: [], prems: [], cos: [], items: [], status: [] } };
   async function boardPage(item, el) {
     const C = X(); await setup(true);
     if (!FB.p) FB.p = thisMonth();
     el.innerHTML = `${C.pageHead(item)}<div id="bl-body">${C.loading()}</div>`;
     const load = async () => {
-      const [M, D] = await Promise.all([rpc('cms_bills_month', { p_period: FB.p }), rpc('cms_bills_data', { p_from: `${yearOf(FB.p)}-01-01`, p_to: `${yearOf(FB.p)}-12-01` })]);
+      const [M, D] = await Promise.all([rpc('cms_bills_month', { p_period: FB.p, p_view: FB.view }), rpc('cms_bills_data', { p_from: '2022-01-01', p_to: `${yearOf(thisMonth())}-12-01` })]);
       draw(M, D);
     };
     const draw = (M, D) => {
-      const rows = M.rows;
-      const okRow = (r) => (FB.cat === 'all' || (top(r.category_id) || {}).id === FB.cat) && (FB.prem === 'all' || (r.premises_id || '') === FB.prem) && (FB.co === 'all' || r.company_code === FB.co)
-        && (FB.st === 'all' || (FB.st === 'open' ? ['overdue', 'due_soon', 'upcoming'].includes(r.status) : FB.st === 'flag' ? (r.unusual || r.unusual_usage || r.differs) : r.status === FB.st))
+      const rows = M.rows; const F = FB.f; const has = (a, v) => !a.length || a.includes(v);
+      const okF = (r) => { const it = IDX.item.get(r.item_id) || {}; return has(F.cos, r.company_code) && (!F.cats.length || F.cats.includes(r.category_id) || F.cats.includes(top(r.category_id)?.id))
+        && has(F.prems, r.premises_id || '') && has(F.items, r.item_id) && has(F.status, it.status); };
+      const open = (r) => ['overdue', 'due_soon', 'upcoming', 'to_pay', 'no_bill', 'awaiting'].includes(r.status);
+      const okRow = (r) => okF(r) && (FB.st === 'all' || (FB.st === 'open' ? open(r) : FB.st === 'flag' ? (r.unusual || r.unusual_usage || r.differs)
+          : FB.st === 'nobill' ? ['no_bill', 'awaiting'].includes(r.status) : FB.st === 'paid' ? ['paid', 'paid_unknown'].includes(r.status) : r.status === FB.st))
         && (!FB.q || `${r.name} ${r.account_no || ''} ${r.provider || ''} ${premCode(r.premises_id)}`.toLowerCase().includes(FB.q.toLowerCase()));
-      const list = rows.filter(okRow);
-      const paid = rows.filter((r) => r.payment && r.payment.amount != null).reduce((s, r) => s + Number(r.payment.amount), 0);
-      const open = rows.filter((r) => ['overdue', 'due_soon', 'upcoming'].includes(r.status));
-      const outstanding = open.reduce((s, r) => s + Number(r.expected || 0), 0);
-      const over = rows.filter((r) => r.status === 'overdue');
-      const flags = rows.filter((r) => r.unusual || r.unusual_usage);
-      // budget alert (this year, by main category)
+      const base = rows.filter(okF); const list = base.filter(okRow);
+      const paid = base.filter((r) => r.payment && r.payment.amount != null).reduce((s, r) => s + Number(r.payment.amount), 0);
+      const toPay = base.filter((r) => open(r) && r.bill_amount != null); const toPayAmt = toPay.reduce((s, r) => s + Number(r.bill_amount), 0);
+      const waiting = base.filter((r) => ['no_bill', 'awaiting'].includes(r.status)); const over = base.filter((r) => r.status === 'overdue');
+      const flags = base.filter((r) => r.unusual || r.unusual_usage);
       const yr = yearOf(FB.p); const alertPct = Number(set('budget_alert_pct', 90));
       const spent = new Map(); D.payments.forEach((y) => { const it = IDX.item.get(y.i); if (it && y.a != null && yearOf(y.p) === yr) { const t = top(it.category_id)?.id; spent.set(t, (spent.get(t) || 0) + Number(y.a)); } });
       const bAlerts = tops().map((t) => { const b = D.budgets.filter((x) => x.year === yr && (x.category_id === t.id || IDX.cat.get(x.category_id)?.parent_id === t.id)).reduce((s, x) => s + Number(x.amount), 0); const sp = spent.get(t.id) || 0; return b ? { t, b, sp, p: (sp / b) * 100 } : null; }).filter((x) => x && x.p >= alertPct);
+      const bf = broughtForward(D);
       const kpi = (icn, lab, val, note, tone) => `<div class="kpi ${tone}"><span class="kpi-ic">${ic(icn)}</span><div><span class="kpi-label">${lab}</span><b class="kpi-val">${val}</b><span class="kpi-note">${note}</span></div></div>`;
-      const STS = [['all', 'All', rows.length], ['open', 'To pay', open.length], ['overdue', 'Overdue', over.length], ['paid', 'Paid', rows.filter((r) => ['paid', 'paid_unknown'].includes(r.status)).length], ['part', 'Part-paid', rows.filter((r) => r.status === 'part').length], ['skipped', 'No payment', rows.filter((r) => r.status === 'skipped').length], ['flag', 'Flagged', rows.filter((r) => r.unusual || r.unusual_usage || r.differs).length]];
+      const cnt = (fn) => base.filter(fn).length;
+      const STS = [['all', 'All', base.length], ['open', 'To pay', cnt(open)], ['nobill', 'Bill not in yet', waiting.length], ['overdue', 'Overdue', over.length], ['paid', 'Paid', cnt((r) => ['paid', 'paid_unknown'].includes(r.status))],
+        ['part', 'Part-paid', cnt((r) => r.status === 'part')], ['skipped', 'No payment', cnt((r) => r.status === 'skipped')], ['flag', 'Flagged', cnt((r) => r.unusual || r.unusual_usage || r.differs)]];
       const byTop = new Map(); list.forEach((r) => { const t = top(r.category_id); const k = t?.id || ''; if (!byTop.has(k)) byTop.set(k, { t, rows: [] }); byTop.get(k).rows.push(r); });
       const groups = [...byTop.values()].sort((a, b) => (a.t?.sort_order || 999) - (b.t?.sort_order || 999));
-      const canPay = S.can.record; const selectable = (r) => canPay && !r.payment && r.expected != null && r.status !== 'not_recorded';
+      const canPay = S.can.record; const selectable = (r) => canPay && r.bill_amount != null && (r.billed || !r.payment) && r.status !== 'not_recorded' && (r.billed || !r.varies);
       const flagHtml = (r) => [r.unusual ? `<span class="tag bad xs" title="Bill ${r.unusual.pct}% above the ${r.unusual.n}-month average (RM ${m2(r.unusual.avg)})">+${r.unusual.pct}% vs avg</span>` : '',
         r.unusual_usage ? `<span class="tag bad xs" title="Usage ${r.unusual_usage.pct}% above the average">usage +${r.unusual_usage.pct}%</span>` : '',
-        r.differs ? '<span class="tag warn xs" title="Bill amount differs from the usual amount">≠ usual</span>' : '',
+        r.differs ? '<span class="tag warn xs" title="Paid amount differs from the usual amount">≠ usual</span>' : '',
+        r.payment?.arrears ? `<span class="tag warn xs" title="Arrears on the bill">arrears ${m2(r.payment.arrears)}</span>` : '',
+        bf.some((f) => f.it.id === r.item_id && (f.next === r.period)) ? '<span class="tag warn xs" title="The month before has no payment and this one is about double">brought forward?</span>' : '',
         r.notes_open ? `<span class="tag xs" title="Open notes">${ic('list')}${r.notes_open}</span>` : ''].join(' ');
+      const amtCell = (r) => (r.bill_amount != null ? `${m2(r.bill_amount)}${r.billed ? '<small class="sub">bill received</small>' : ''}`
+        : r.estimate != null ? `<span class="bl-est" title="Estimate only: average of recent bills">est. ${m2(r.estimate)}</span><small class="sub">awaiting bill</small>` : '—');
+      const paidCell = (r) => (!r.payment || r.billed ? '—' : r.payment.status === 'skipped' ? '—' : r.payment.amount != null
+        ? `<b>${m2(r.payment.amount)}</b>${(r.payment.adjustments || []).length ? `<small class="sub" title="${esc(r.payment.adjustments.map((a) => `${a.amount > 0 ? '+' : ''}${m2(a.amount)} ${a.reason}`).join('\n'))}">incl. ${r.payment.adjustments.length} adj.</small>` : ''}${r.payment.paid_on ? `<small class="sub">${C.dShort(r.payment.paid_on)}</small>` : ''}`
+        : r.payment.status === 'paid_unknown' ? '<span title="Paid, amount not recorded">✓</span>' : '—');
+      const actions = (r) => {
+        if (r.payment && !r.billed) return S.can.edit ? `<button type="button" class="btn sm ghost" data-pay="${esc(r.item_id)}">Change</button>` : '';
+        if (!canPay) return '';
+        if (r.billed) return `<button type="button" class="btn sm primary" data-pay="${esc(r.item_id)}">Pay</button><button type="button" class="btn sm ghost" data-bill="${esc(r.item_id)}" title="Change the bill">Bill</button>`;
+        if (r.varies) return `<button type="button" class="btn sm" data-bill="${esc(r.item_id)}">${ic('plus')} Add bill</button><button type="button" class="btn sm primary" disabled title="Add the bill first">Pay</button>`;
+        return r.status === 'not_recorded' && !r.bill_amount ? '' : `<button type="button" class="btn sm primary" data-pay="${esc(r.item_id)}">Pay</button>`;
+      };
+      const due = FB.view === 'due';
       el.querySelector('#bl-body').innerHTML = `
         ${bAlerts.length ? `<div class="bl-alert">${ic('bell')}<span>Budget ${yr}: ${bAlerts.map((a) => `<b>${esc(a.t.name)}</b> ${Math.round(a.p)}% used (RM ${m0(a.sp)} of ${m0(a.b)})`).join(' · ')}</span><a href="#/bills/budget">Budgets</a></div>` : ''}
-        <section class="kpis small bl-kpis">${kpi('wallet', `Paid in ${esc(ml(FB.p))}`, `RM ${m0(paid)}`, `${rows.filter((r) => r.payment).length} of ${rows.length} bills recorded`, 'green')}
-          ${kpi('clock', 'Still to pay', `RM ${m0(outstanding)}`, `${open.length} bill${open.length === 1 ? '' : 's'}`, 'blue')}
-          ${kpi('bell', 'Overdue', String(over.length), over.length ? `RM ${m0(over.reduce((s, r) => s + Number(r.expected || 0), 0))}` : 'nothing overdue', over.length ? 'rose' : 'violet')}
-          ${kpi('trend', 'Unusual amounts', String(flags.length), `${set('anomaly_pct', 30)}% above the ${set('anomaly_months', 6)}-month average`, 'orange')}</section>
+        <section class="kpis small bl-kpis">${kpi('wallet', `Paid · ${esc(ml(FB.p))}`, `RM ${m0(paid)}`, `${base.filter((r) => r.payment && !r.billed).length} of ${base.length} bills`, 'green')}
+          ${kpi('clock', 'Still to pay', `RM ${m0(toPayAmt)}`, `${toPay.length} bill${toPay.length === 1 ? '' : 's'} with an amount`, 'blue')}
+          ${kpi('file-check', 'Bills not in yet', String(waiting.length), waiting.length ? 'add or upload them' : 'all bills in', waiting.length ? 'orange' : 'violet')}
+          ${kpi('bell', 'Overdue', String(over.length), over.length ? `RM ${m0(over.reduce((s, r) => s + Number(r.bill_amount || r.estimate || 0), 0))}` : 'nothing overdue', over.length ? 'rose' : 'violet')}</section>
         <section class="card" style="margin-top:16px">
-          <div class="toolbar"><div class="bl-month"><button type="button" class="icon-btn sm" data-mv="-1" aria-label="Previous month">‹</button><input type="month" id="bl-m" value="${FB.p.slice(0, 7)}" aria-label="Month"><button type="button" class="icon-btn sm" data-mv="1" aria-label="Next month">›</button>${FB.p !== thisMonth() ? '<button type="button" class="btn sm ghost" data-now>This month</button>' : ''}</div>
+          <div class="toolbar"><div class="seg">${[['due', 'What to pay this month'], ['bill', 'By billing month']].map(([k, l]) => `<button type="button" data-view="${k}" class="${FB.view === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+            <div class="bl-month"><button type="button" class="icon-btn sm" data-mv="-1" aria-label="Previous month">‹</button><input type="month" id="bl-m" value="${FB.p.slice(0, 7)}" aria-label="Month" data-noclear><button type="button" class="icon-btn sm" data-mv="1" aria-label="Next month">›</button>${FB.p !== thisMonth() ? '<button type="button" class="btn sm ghost" data-now>This month</button>' : ''}</div>
             <label class="search-in">${ic('search')}<input id="bl-q" type="search" placeholder="Bill, account no. or premises" value="${esc(FB.q)}" aria-label="Search"></label>
-            <select id="bl-cat" aria-label="Category"><option value="all">All categories</option>${tops().map((t) => `<option value="${t.id}" ${FB.cat === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
-            <select id="bl-prem" aria-label="Premises"><option value="all">All premises</option>${S.premises.map((p) => `<option value="${p.id}" ${FB.prem === p.id ? 'selected' : ''}>${esc(p.code)} · ${esc(p.name)}</option>`).join('')}<option value="" ${FB.prem === '' ? 'selected' : ''}>No premises</option></select>
-            <select id="bl-co" aria-label="Company"><option value="all">All companies</option>${S.companies.map((c) => `<option value="${esc(c.code)}" ${FB.co === c.code ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
+            ${canPay ? `<a class="btn sm" href="#/bills/upload">${ic('download')} Upload bills</a>` : ''}</div>
+          <div class="toolbar bl-filters">${filterBar(F, ['cats', 'prems', 'cos', 'items', 'status'])}${Object.values(F).some((a) => a.length) ? '<button type="button" class="btn sm ghost" data-fclear>Clear filters</button>' : ''}</div>
           <div class="toolbar"><div class="seg">${STS.map(([k, l, n]) => `<button type="button" data-st="${k}" class="${FB.st === k ? 'on' : ''}">${l} <span>${n}</span></button>`).join('')}</div>
             ${canPay ? '<button type="button" class="btn sm" data-bulk disabled>Mark selected as paid</button>' : ''}
             ${S.can.manage ? `<a class="btn sm ghost" href="#/bills/setup">${ic('plus')} Add or change bills</a>` : ''}</div>
-          ${M.period < M.tracking_from ? `<p class="muted small">${esc(ml(FB.p, true))} is before tracking started (${esc(ml(M.tracking_from, true))}): months without a record show “Not recorded”, not overdue.</p>` : ''}
-          <div class="table-wrap"><table class="data bl-board"><thead><tr>${canPay ? '<th class="sel"><input type="checkbox" id="bl-all" aria-label="Select all"></th>' : ''}<th>Bill</th><th>Due</th><th class="num">Expected</th><th class="num">Paid</th><th>Status</th><th></th><th></th></tr></thead><tbody>
-          ${groups.map((g) => { const sub = g.rows.reduce((s, r) => s + Number(r.payment?.amount || 0), 0); const subE = g.rows.reduce((s, r) => s + Number(r.expected || 0), 0);
-            return `<tr class="bl-grp"><td colspan="${canPay ? 8 : 7}"><i style="background:${esc(g.t?.color || '#8a94a6')}"></i><b>${esc(g.t?.name || 'Other')}</b><span>${g.rows.length} · expected RM ${m0(subE)} · paid RM ${m0(sub)}</span></td></tr>
+          <p class="muted small" style="margin:0 0 6px">${due ? `Bills falling due in ${esc(ml(FB.p, true))}: utilities and telco are the bills of the month before, rent and loans of this month.` : `The bills of ${esc(ml(FB.p, true))} (billing month), whenever they are paid.`}
+            ${FB.p < M.tracking_from ? ` ${esc(ml(FB.p, true))} is before tracking started (${esc(ml(M.tracking_from, true))}): months without a record show “Not recorded”.` : ''}</p>
+          <div class="table-wrap"><table class="data bl-board"><thead><tr>${canPay ? '<th class="sel"><input type="checkbox" id="bl-all" aria-label="Select all"></th>' : ''}<th>Bill</th>${due ? '<th>Bill month</th>' : ''}<th>Due</th><th class="num">Bill amount</th><th class="num">Paid</th><th>Status</th><th></th><th></th></tr></thead><tbody>
+          ${groups.map((g) => { const sub = g.rows.reduce((s, r) => s + Number(r.payment && !r.billed ? r.payment.amount || 0 : 0), 0); const subB = g.rows.reduce((s, r) => s + Number(r.bill_amount || 0), 0);
+            return `<tr class="bl-grp"><td colspan="${(canPay ? 8 : 7) + (due ? 1 : 0)}"><i style="background:${esc(g.t?.color || '#8a94a6')}"></i><b>${esc(g.t?.name || 'Other')}</b><span>${g.rows.length} · bills RM ${m0(subB)} · paid RM ${m0(sub)}</span></td></tr>
             ${g.rows.map((r) => `<tr data-row="${esc(r.item_id)}">${canPay ? `<td class="sel">${selectable(r) ? `<input type="checkbox" data-sel="${esc(r.item_id)}" aria-label="Select">` : ''}</td>` : ''}
               <td><button type="button" class="linkish" data-item="${esc(r.item_id)}"><b>${esc(r.name)}</b></button><small class="sub">${esc([premCode(r.premises_id), (IDX.cat.get(r.category_id) || {}).parent_id ? IDX.cat.get(r.category_id).name : '', r.account_no, S.companies.length > 1 ? r.company_code : ''].filter(Boolean).join(' · '))}</small></td>
-              <td class="nowrap">${r.due_date ? C.dShort(r.due_date) : '<span class="muted small">no fixed day</span>'}</td>
-              <td class="num">${r.expected != null ? m2(r.expected) : '—'}${r.varies ? '<small class="sub">varies</small>' : ''}</td>
-              <td class="num">${r.payment ? `<b>${r.payment.amount != null ? m2(r.payment.amount) : '✓'}</b>${(r.payment.adjustments || []).length ? `<small class="sub" title="${esc(r.payment.adjustments.map((a) => `${a.amount > 0 ? '+' : ''}${m2(a.amount)} ${a.reason}`).join('\n'))}">incl. ${r.payment.adjustments.length} adj.</small>` : ''}${r.payment.paid_on ? `<small class="sub">${C.dShort(r.payment.paid_on)}</small>` : ''}` : '—'}</td>
+              ${due ? `<td class="nowrap small">${esc(ml(r.period))}</td>` : ''}
+              <td class="nowrap">${r.due_date ? C.dShort(r.due_date) : '<span class="muted small">no fixed day</span>'}${r.status === 'awaiting' && r.issue_date ? `<small class="sub">bill about ${C.dShort(r.issue_date)}</small>` : ''}</td>
+              <td class="num">${amtCell(r)}</td><td class="num">${paidCell(r)}</td>
               <td>${stTag(r.status)}${r.payment?.usage != null ? `<small class="sub">${m0(r.payment.usage)} ${esc(r.usage_unit || '')}</small>` : ''}</td><td>${flagHtml(r)}</td>
-              <td class="nowrap">${canPay && !r.payment ? `<button type="button" class="btn sm primary" data-pay="${esc(r.item_id)}">Pay</button>` : S.can.edit && r.payment ? `<button type="button" class="btn sm ghost" data-pay="${esc(r.item_id)}">Change</button>` : ''}</td></tr>`).join('')}`; }).join('')
-            || `<tr><td colspan="8"><div class="empty small">${ic('wallet')}<p>No bills ${rows.length ? 'match the filters' : `in ${esc(ml(FB.p, true))}`}</p>${!S.items.length && S.can.manage ? '<span>Start by adding your bills in <a href="#/bills/setup">Bills Set-up</a>.</span>' : ''}</div></td></tr>`}</tbody></table></div></section>
+              <td class="nowrap"><div class="bl-act">${actions(r)}</div></td></tr>`).join('')}`; }).join('')
+            || `<tr><td colspan="9"><div class="empty small">${ic('wallet')}<p>No bills ${rows.length ? 'match the filters' : `in ${esc(ml(FB.p, true))}`}</p>${!S.items.length && S.can.manage ? '<span>Start by adding your bills in <a href="#/bills/setup">Bills Set-up</a>.</span>' : ''}</div></td></tr>`}</tbody></table></div></section>
+        ${bf.length ? `<section class="card" style="margin-top:16px"><h3 class="bl-h" style="margin-top:0">Possibly brought forward <span class="tag warn xs">${bf.length}</span></h3>
+          <p class="muted small">A month with no payment, then about double the next month: the missed bill was probably paid together with the next one. <b>Split back</b> moves the extra to the missed month (the total stays the same); <b>Not brought forward</b> hides it.</p>
+          <div class="table-wrap no-freeze"><table class="data"><thead><tr><th>Bill</th><th>No payment</th><th>Paid with</th><th class="num">Paid</th><th class="num">Usually</th><th></th></tr></thead><tbody>
+          ${bf.map((f, k) => `<tr><td>${esc(f.it.name)}</td><td>${esc(ml(f.missed))}${f.count > 1 ? ` <span class="muted small">(+${f.count - 1} more)</span>` : ''}</td><td>${esc(ml(f.next))}</td><td class="num">${m2(f.amount)}</td><td class="num">${m2(f.med)}</td>
+            <td class="nowrap">${S.can.edit ? `<button type="button" class="btn sm" data-split="${k}">Split back…</button><button type="button" class="btn sm ghost" data-bfok="${k}">Not brought forward</button>` : ''}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
         <section class="card" style="margin-top:16px"><h3 class="bl-h" style="margin-top:0">Follow-ups</h3>${(D.notes_open || []).length ? `<div class="bl-notes">${D.notes_open.map((n) => { const it = IDX.item.get(n.i); return `<div class="bl-note"><div><b>${esc(n.note)}</b><small>${esc(it?.name || '')} · ${esc(n.by || '')} · ${C.dShort(n.at)}${n.follow_up ? ` · follow up <span class="${n.follow_up <= S.today ? 'bad-txt' : ''}">${C.dShort(n.follow_up)}</span>` : ''}</small></div><button type="button" class="btn sm ghost" data-item="${esc(n.i)}">Open</button></div>`; }).join('')}</div>` : '<p class="muted small">No open follow-ups. Add notes from a bill (click its name).</p>'}</section>`;
-      const reload = () => load().catch((e) => C.toast(e.message, 'err'));
+      const reload = () => setup(true).then(load).catch((e) => C.toast(e.message, 'err'));
       const go = (p) => { FB.p = p; reload(); };
+      el.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => { FB.view = b.dataset.view; reload(); }));
       el.querySelectorAll('[data-mv]').forEach((b) => b.addEventListener('click', () => go(addM(FB.p, Number(b.dataset.mv)))));
       el.querySelector('[data-now]')?.addEventListener('click', () => go(thisMonth()));
       el.querySelector('#bl-m').addEventListener('change', (e) => e.target.value && go(`${e.target.value}-01`));
       el.querySelector('#bl-q').addEventListener('input', (e) => { FB.q = e.target.value; draw(M, D); const i = el.querySelector('#bl-q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); });
-      [['#bl-cat', 'cat'], ['#bl-prem', 'prem'], ['#bl-co', 'co']].forEach(([s, k]) => el.querySelector(s).addEventListener('change', (e) => { FB[k] = e.target.value; draw(M, D); }));
+      wireFilters(el.querySelector('.bl-filters'), () => draw(M, D), F);
+      el.querySelector('[data-fclear]')?.addEventListener('click', () => { Object.keys(F).forEach((k) => { F[k] = []; }); draw(M, D); });
       el.querySelectorAll('[data-st]').forEach((b) => b.addEventListener('click', () => { FB.st = b.dataset.st; draw(M, D); }));
-      el.querySelectorAll('[data-pay]').forEach((b) => b.addEventListener('click', () => payDialog(rows.find((r) => r.item_id === b.dataset.pay), FB.p, reload)));
+      const rowOf = (id) => rows.find((r) => r.item_id === id);
+      el.querySelectorAll('[data-pay]').forEach((b) => b.addEventListener('click', () => { const r = rowOf(b.dataset.pay); payDialog(r, r.period, reload); }));
+      el.querySelectorAll('[data-bill]').forEach((b) => b.addEventListener('click', () => billDialog(rowOf(b.dataset.bill), reload)));
       el.querySelectorAll('[data-item]').forEach((b) => b.addEventListener('click', () => itemDialog(b.dataset.item, reload)));
+      el.querySelectorAll('[data-split]').forEach((b) => b.addEventListener('click', () => splitBack(bf[Number(b.dataset.split)], reload)));
+      el.querySelectorAll('[data-bfok]').forEach((b) => b.addEventListener('click', async () => { const f = bf[Number(b.dataset.bfok)]; try { await rpc('cms_bills_bf_dismiss', { p_item: f.it.id, p_period: f.missed }); reload(); } catch (e) { C.toast(e.message, 'err'); } }));
       const bulk = el.querySelector('[data-bulk]'); const sels = () => [...el.querySelectorAll('[data-sel]:checked')].map((x) => x.dataset.sel);
       const upd = () => { if (bulk) { const n = sels().length; bulk.disabled = !n; bulk.textContent = n ? `Mark ${n} as paid` : 'Mark selected as paid'; } };
       el.querySelectorAll('[data-sel]').forEach((x) => x.addEventListener('change', upd));
       el.querySelector('#bl-all')?.addEventListener('change', (e) => { el.querySelectorAll('[data-sel]').forEach((x) => { x.checked = e.target.checked; }); upd(); });
       bulk?.addEventListener('click', async () => {
-        const ids = sels(); const tot = ids.reduce((s, id) => s + Number(rows.find((r) => r.item_id === id)?.expected || 0), 0);
-        const ok = await C.modal({ title: 'Mark as paid', ok: 'Mark as paid', body: `<p class="confirm-txt">${ids.length} bill${ids.length === 1 ? '' : 's'} for ${esc(ml(FB.p, true))}, each at its expected amount (total RM ${m2(tot)}). Change any one afterwards if the amount was different.</p><label class="fld"><span>Date paid</span><input type="date" name="d" value="${S.today}" required></label>`,
-          onOk: async (f) => { await rpc('cms_bills_pay_bulk', { p_items: ids, p_period: FB.p, p_paid_on: f.d.value }); } });
+        const ids = sels(); const chosen = ids.map(rowOf); const tot = chosen.reduce((s, r) => s + Number(r.bill_amount || 0), 0);
+        const byPeriod = new Map(); chosen.forEach((r) => { if (!byPeriod.has(r.period)) byPeriod.set(r.period, []); byPeriod.get(r.period).push(r.item_id); });
+        const ok = await C.modal({ title: 'Mark as paid', ok: 'Mark as paid', body: `<p class="confirm-txt">${ids.length} bill${ids.length === 1 ? '' : 's'}, each at its bill amount (total RM ${m2(tot)}). Change any one afterwards if the amount paid was different.</p><label class="fld"><span>Date paid</span><input type="date" name="d" value="${S.today}" required></label>`,
+          onOk: async (f) => { for (const [per, list2] of byPeriod) await rpc('cms_bills_pay_bulk', { p_items: list2, p_period: per, p_paid_on: f.d.value }); } });
         if (ok) { C.toast('Marked as paid'); loadReminders(); reload(); }
       });
       C.fitTables?.();
@@ -485,13 +587,115 @@
     try { await load(); } catch (e) { el.querySelector('#bl-body').innerHTML = C.errorCard(e.message); C.wireRetry(el); }
   }
 
+  // ================================================================ PAGE: Upload Bills (read PDFs, match by account no., record them)
+  const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js';
+  async function pdfText(file) {
+    const C = X(); const lib = await C.rpLib('pdfjsLib', PDFJS);
+    if (!lib.GlobalWorkerOptions.workerSrc) lib.GlobalWorkerOptions.workerSrc = PDFJS.replace('pdf.min.js', 'pdf.worker.min.js');
+    const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise; let out = '';
+    for (let n = 1; n <= Math.min(doc.numPages, 4); n++) {
+      const tc = await (await doc.getPage(n)).getTextContent(); const lines = new Map();
+      tc.items.forEach((t) => { const yk = Math.round(t.transform[5] / 2); if (!lines.has(yk)) lines.set(yk, []); lines.get(yk).push([t.transform[4], t.str]); });
+      out += [...lines.entries()].sort((a, b) => b[0] - a[0]).map(([, it]) => it.sort((a, b) => a[0] - b[0]).map((x) => x[1]).join(' ').replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n') + '\n';
+    }
+    return out;
+  }
+  const normAcc = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const dmy = (s) => { const m = /(\d{2})\/(\d{2})\/(\d{4})/.exec(s || ''); return m ? `${m[3]}-${m[2]}-${m[1]}` : ''; };
+  const dayBefore = (iso) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); };
+  // readers per provider; anything else is matched by account no. and keyed in
+  const READERS = [
+    { name: 'SAJ', test: (t) => /RANHILL SAJ/i.test(t), read: (t) => {
+      const j = /JUMLAH BIL SEMASA\s+(\d{2}\/\d{2}\/\d{4})\s+([\d,]+\.\d{2})\s+(\d{2}\/\d{2}\/\d{4})/.exec(t);
+      const r = { acc: (/(\d{8})-?(N\d{7})/.exec(t) || []).slice(1).join(''), bill_date: j ? dmy(j[1]) : '', base_amount: j ? Number(j[2].replace(/,/g, '')) : null, pay_before: j ? dmy(j[3]) : '',
+        arrears: Number(((/TUNGGAKAN\s+([\d,]+\.\d{2})/.exec(t) || [])[1] || '0').replace(/,/g, '')), usage: Number((/PENGGUNAAN AIR\s+([\d.]+)/.exec(t) || [])[1] ?? NaN) };
+      const mt = /(SAJ\w+)\s+(\d{2}\/\d{2}\/\d{4})\s+(\d+)\s+[\d.]+\s*\n\s*(\d{2}\/\d{2}\/\d{4})\s+(\d+)/.exec(t);
+      r.bill = { provider: 'SAJ', meter: mt?.[1], read_to: mt?.[3], read_to_date: mt?.[2], read_from: mt?.[5], read_from_date: mt?.[4], days: Number((/BILANGAN HARI\s+(\d+)/.exec(t) || [])[1]) || null, deposit: (/DEPOSIT:\s*([\d.,]+)/.exec(t) || [])[1], tariff: (/JENIS TARIF\s*:\s*(\d+)/.exec(t) || [])[1], pay_before: r.pay_before };
+      if (r.pay_before) r.due_on = dayBefore(r.pay_before);
+      if (isNaN(r.usage)) r.usage = null;
+      return r; } },
+  ];
+  async function readBill(file) {
+    const row = { file, name: file.name, status: 'unread', include: true };
+    if (!/pdf$/i.test(file.type || file.name)) { row.status = 'manual'; row.why = 'Photo: key in the amounts'; return row; }
+    let t = '';
+    try { t = await pdfText(file); } catch (e) { row.status = 'manual'; row.why = `Could not open the PDF (${e.message})`; return row; }
+    if (t.replace(/\s/g, '').length < 40) { row.status = 'manual'; row.why = 'Scanned PDF (no text): key in the amounts'; return row; }
+    const rd = READERS.find((x) => x.test(t)); const got = rd ? rd.read(t) : {};
+    Object.assign(row, got, { provider: rd?.name || '' });
+    const flat = normAcc(t);
+    let it = got.acc ? S.items.find((i) => normAcc(i.account_no) === normAcc(got.acc)) : null;
+    if (!it) it = S.items.filter((i) => normAcc(i.account_no).length >= 8).find((i) => flat.includes(normAcc(i.account_no)));
+    row.item_id = it?.id || ''; row.period = (row.bill_date || S.today).slice(0, 7) + '-01';
+    row.status = !it ? 'unknown' : row.base_amount == null ? 'manual' : 'ok';
+    if (!it) row.why = got.acc ? `Account ${got.acc} is not in Bills Set-up` : 'No known account no. found in the PDF';
+    else if (row.base_amount == null) row.why = 'Matched by account no.; this bill type cannot be read yet: key in the amount';
+    return row;
+  }
+  async function uploadPage(item, el) {
+    const C = X(); await setup(true);
+    let rows = []; let known = new Map();
+    el.innerHTML = `${C.pageHead(item)}<section class="card"><div class="bl-drop" id="bl-drop"><p><b>Drop bill PDFs here</b> or</p><label class="btn primary">${ic('download')} Choose files<input type="file" id="bl-files" multiple accept="application/pdf,image/*" hidden></label>
+      <p class="muted small">Each PDF is read, matched to its bill by the account no., and put in its billing month (the month of the bill date). Readable now: SAJ. Other PDFs are matched by account no. and you key in the amount; scanned PDFs and photos are keyed in by hand. Nothing is saved until you press <b>Save bills</b>.</p></div>
+      <div id="bl-up"></div></section>`;
+    const itemOpts = (sel) => `<option value="">— choose the bill —</option>${tops().map((t) => { const its = S.items.filter((i) => top(i.category_id)?.id === t.id && i.status !== 'ended'); return its.length ? `<optgroup label="${esc(t.name)}">${its.map((i) => `<option value="${i.id}" ${sel === i.id ? 'selected' : ''}>${esc(i.name)}${i.account_no ? ` · ${esc(i.account_no)}` : ''}</option>`).join('')}</optgroup>` : ''; }).join('')}`;
+    const refreshKnown = async () => {
+      const ps = [...new Set(rows.map((r) => r.period).filter(Boolean))]; known = new Map();
+      for (const p of ps) { const M = await rpc('cms_bills_month', { p_period: p, p_view: 'bill' }); M.rows.forEach((r) => { if (r.payment) known.set(`${r.item_id}|${p}`, r.payment.status); }); }
+    };
+    const state = (r) => { if (!r.item_id) return ['unknown', r.why ? `${r.why} — choose the bill` : 'Choose the bill']; const k = known.get(`${r.item_id}|${r.period}`);
+      if (k === 'billed') return ['update', 'Bill already in: will be updated']; if (k) return ['attach', 'Already paid: the PDF and missing details are added'];
+      if (r.base_amount == null || r.base_amount === '') return ['manual', r.why || 'Key in the amount']; return ['new', 'New bill']; };
+    const draw = () => {
+      const box = el.querySelector('#bl-up'); if (!rows.length) { box.innerHTML = ''; return; }
+      const dup = new Map(); rows.forEach((r) => { if (r.item_id) dup.set(`${r.item_id}|${r.period}`, (dup.get(`${r.item_id}|${r.period}`) || 0) + 1); });
+      box.innerHTML = `<div class="table-wrap no-freeze"><table class="data bl-upt"><thead><tr><th></th><th>File</th><th>Bill</th><th>Billing month</th><th class="num">Bill amount</th><th class="num">Arrears</th><th>Bill date</th><th>Pay by</th><th class="num">Usage</th><th>Check</th></tr></thead><tbody>
+        ${rows.map((r, k) => { const [s, why] = state(r); const d2 = r.item_id && dup.get(`${r.item_id}|${r.period}`) > 1;
+          return `<tr data-k="${k}"><td><input type="checkbox" data-inc ${r.include ? 'checked' : ''} aria-label="Include"></td><td class="small">${esc(r.name)}${r.provider ? ` <span class="tag xs">${esc(r.provider)}</span>` : ''}</td>
+          <td><select data-f="item_id">${itemOpts(r.item_id)}</select></td><td><input type="month" data-f="period" value="${esc((r.period || '').slice(0, 7))}" data-noclear></td>
+          <td class="num"><input data-f="base_amount" inputmode="decimal" value="${r.base_amount != null ? esc(r.base_amount) : ''}" class="bl-uin"></td><td class="num"><input data-f="arrears" inputmode="decimal" value="${r.arrears ? esc(r.arrears) : ''}" class="bl-uin"></td>
+          <td><input type="date" data-f="bill_date" value="${esc(r.bill_date || '')}"></td><td><input type="date" data-f="due_on" value="${esc(r.due_on || '')}"></td><td class="num"><input data-f="usage" inputmode="decimal" value="${r.usage != null ? esc(r.usage) : ''}" class="bl-uin"></td>
+          <td><span class="tag xs ${s === 'new' ? 'ok' : s === 'update' || s === 'attach' ? 'src' : 'warn'}">${esc(why)}</span>${d2 ? ' <span class="tag bad xs">twice in this upload</span>' : ''}</td></tr>`; }).join('')}</tbody></table></div>
+        <div class="btn-row"><button type="button" class="btn primary" data-save>Save bills</button><button type="button" class="btn ghost" data-clear>Clear the list</button><span class="muted small">${rows.filter((r) => r.include && state(r)[0] !== 'unknown' && state(r)[0] !== 'manual').length} of ${rows.length} ready</span></div>`;
+      box.querySelectorAll('tr[data-k]').forEach((tr) => { const r = rows[Number(tr.dataset.k)];
+        tr.querySelector('[data-inc]').addEventListener('change', (e) => { r.include = e.target.checked; draw(); });
+        tr.querySelectorAll('[data-f]').forEach((x) => x.addEventListener('change', async () => { const f = x.dataset.f; let v = x.value;
+          if (f === 'period') v = v ? `${v}-01` : ''; if (['base_amount', 'arrears', 'usage'].includes(f)) v = v.trim() === '' ? null : num(v); r[f] = v;
+          if (f === 'item_id' || f === 'period') await refreshKnown(); draw(); })); });
+      box.querySelector('[data-clear]').addEventListener('click', () => { rows = []; draw(); });
+      box.querySelector('[data-save]').addEventListener('click', async (e) => {
+        const btn = e.currentTarget; const todo = rows.filter((r) => r.include && ['new', 'update', 'attach'].includes(state(r)[0]));
+        if (!todo.length) { C.toast('Nothing ready to save', 'err'); return; }
+        btn.disabled = true; let n = 0; const errs = [];
+        for (const r of todo) {
+          try { const id = await rpc('cms_bills_bill', { p: { item_id: r.item_id, period: r.period, base_amount: r.base_amount, arrears: r.arrears ?? '', bill_date: r.bill_date || '', due_on: r.due_on || '', usage: r.usage ?? '', bill: r.bill, source: 'manual', note: r.provider ? `${r.provider} bill (PDF read)` : '' } });
+            await uploadFiles(r.item_id, r.period, id, [r.file], 'bill'); r.done = true; n++; } catch (x) { errs.push(`${r.name}: ${x.message}`); }
+        }
+        rows = rows.filter((r) => !r.done); btn.disabled = false; await refreshKnown(); draw(); loadReminders();
+        C.toast(`${n} bill${n === 1 ? '' : 's'} saved${errs.length ? `; ${errs.length} not saved` : ''}`, errs.length ? 'err' : undefined);
+        if (errs.length) C.modal({ title: 'Not saved', ok: null, cancel: 'Close', body: `<ul>${errs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` });
+      });
+      wireFits();
+    };
+    const wireFits = () => C.fitTables?.();
+    const add = async (files) => {
+      const box = el.querySelector('#bl-up'); box.insertAdjacentHTML('afterbegin', `<p class="muted" id="bl-reading">Reading ${files.length} file(s)…</p>`);
+      for (const f of files) rows.push(await readBill(f));
+      await refreshKnown(); el.querySelector('#bl-reading')?.remove(); draw();
+    };
+    el.querySelector('#bl-files').addEventListener('change', (e) => { add([...e.target.files]).catch((x) => C.toast(x.message, 'err')); e.target.value = ''; });
+    const drop = el.querySelector('#bl-drop');
+    ['dragover', 'dragenter'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('on'); }));
+    ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('on'); }));
+    drop.addEventListener('drop', (e) => add([...e.dataTransfer.files]).catch((x) => C.toast(x.message, 'err')));
+  }
   // ================================================================ PAGE: Payment Calendar
   const FC = { p: null };
   async function calendarPage(item, el) {
     const C = X(); await setup(); if (!FC.p) FC.p = thisMonth();
     el.innerHTML = `${C.pageHead(item)}<section class="card" id="bl-cal">${C.loading()}</section>`;
     const load = async () => {
-      const M = await rpc('cms_bills_month', { p_period: FC.p });
+      const M = await rpc('cms_bills_month', { p_period: FC.p, p_view: 'due' });
       const [y, m] = FC.p.split('-').map(Number); const days = new Date(Date.UTC(y, m, 0)).getUTCDate(); const first = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
       const byDay = new Map(); const noDay = [];
       M.rows.forEach((r) => { if (r.due_date) { const d = Number(r.due_date.slice(8, 10)); if (!byDay.has(d)) byDay.set(d, []); byDay.get(d).push(r); } else noDay.push(r); });
@@ -506,7 +710,7 @@
         <div class="bl-cal"><div class="bl-wd">Mon</div><div class="bl-wd">Tue</div><div class="bl-wd">Wed</div><div class="bl-wd">Thu</div><div class="bl-wd">Fri</div><div class="bl-wd">Sat</div><div class="bl-wd">Sun</div>${cells}</div>
         ${noDay.length ? `<h4 class="bl-h">No fixed due day</h4><div class="bl-nodays">${noDay.map(chip).join('')}</div>` : ''}`;
       el.querySelectorAll('[data-mv]').forEach((b) => b.addEventListener('click', () => { FC.p = addM(FC.p, Number(b.dataset.mv)); load(); }));
-      el.querySelectorAll('[data-pay]').forEach((b) => b.addEventListener('click', () => { const r = M.rows.find((x) => x.item_id === b.dataset.pay); if (S.can.record || (S.can.edit && r.payment)) payDialog(r, FC.p, load); else itemDialog(r.item_id); }));
+      el.querySelectorAll('[data-pay]').forEach((b) => b.addEventListener('click', () => { const r = M.rows.find((x) => x.item_id === b.dataset.pay); if (S.can.record && r.varies && !r.payment) billDialog(r, load); else if (S.can.record || (S.can.edit && r.payment)) payDialog(r, r.period, load); else itemDialog(r.item_id); }));
     };
     try { await load(); } catch (e) { el.querySelector('#bl-cal').innerHTML = C.errorCard(e.message); C.wireRetry(el); }
   }
@@ -592,7 +796,7 @@
         const ms = months(FR.y); const rows = [];
         tops().forEach((t) => { const its = items.filter((it) => top(it.category_id)?.id === t.id && ms.some((p) => PM.has(`${it.id}|${p}`) || (dueIn(it, p) && it.status !== 'paused'))); if (!its.length) return;
           rows.push({ g: t.name, color: t.color });
-          its.forEach((it) => rows.push({ it, vals: ms.map((p) => { const y = PM.get(`${it.id}|${p}`); return y ? (y.s === 'skipped' ? '—' : y.a != null ? Number(y.a) : '✓') : ''; }) }));
+          its.forEach((it) => rows.push({ it, vals: ms.map((p) => { const y = PM.get(`${it.id}|${p}`); return y ? (y.s === 'skipped' ? '—' : y.a != null ? Number(y.a) : '✓') : ''; }), un: ms.map((p) => PM.get(`${it.id}|${p}`)?.s === 'billed') }));
           rows.push({ sub: t.name, vals: ms.map((p) => its.reduce((s, it) => s + amt(it.id, p), 0)) }); });
         const tot = ms.map((p) => items.reduce((s, it) => s + amt(it.id, p), 0));
         const rt = (v) => v.reduce((s, x) => s + (typeof x === 'number' ? x : 0), 0);
@@ -600,9 +804,9 @@
         html = `<div class="table-wrap"><table class="data bl-grid"><thead><tr><th>Bill</th>${ms.map((p) => `<th class="num">${mon(p)}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>
           ${rows.map((r) => (r.g ? `<tr class="bl-grp"><td colspan="14"><i style="background:${esc(r.color || '#8a94a6')}"></i><b>${esc(r.g)}</b></td></tr>`
             : r.sub ? `<tr class="bl-subt"><td>${esc(r.sub)} total</td>${r.vals.map((v) => `<td class="num">${cell(v)}</td>`).join('')}<td class="num">${cell(rt(r.vals))}</td></tr>`
-            : `<tr><td><button type="button" class="linkish" data-item="${esc(r.it.id)}">${esc(r.it.name)}</button><small class="sub">${esc([premCode(r.it.premises_id), r.it.account_no].filter(Boolean).join(' · '))}</small></td>${r.vals.map((v) => `<td class="num ${v === '✓' ? 'ok-txt' : ''}">${typeof v === 'number' ? m2(v) : esc(v)}</td>`).join('')}<td class="num"><b>${rt(r.vals) ? m2(rt(r.vals)) : ''}</b></td></tr>`)).join('')}
+            : `<tr><td><button type="button" class="linkish" data-item="${esc(r.it.id)}">${esc(r.it.name)}</button><small class="sub">${esc([premCode(r.it.premises_id), r.it.account_no].filter(Boolean).join(' · '))}</small></td>${r.vals.map((v, vi) => `<td class="num ${v === '✓' ? 'ok-txt' : ''} ${r.un?.[vi] ? 'bl-unpaid' : ''}">${typeof v === 'number' ? m2(v) : esc(v)}</td>`).join('')}<td class="num"><b>${rt(r.vals) ? m2(rt(r.vals)) : ''}</b></td></tr>`)).join('')}
           </tbody><tfoot><tr><th>Total</th>${tot.map((v) => `<th class="num">${m2(v)}</th>`).join('')}<th class="num">${m2(rt(tot))}</th></tr></tfoot></table></div>
-          <p class="muted small">✓ = paid, amount not recorded · — = no payment that month · blank = nothing recorded.</p>`;
+          <p class="muted small">✓ = paid, amount not recorded · — = no payment that month · <i class="bl-unpaid">italic</i> = bill received, not paid yet · blank = nothing recorded.</p>`;
       } else if (FR.tab === 'prem') {
         const ms = months(FR.y); const tp = tops();
         const P = [...S.premises, { id: '', code: '—', name: 'No premises' }];
@@ -677,21 +881,21 @@
     return [];
   }
   const FLAB = { years: ['Years', 'All years'], months: ['Months', 'All months'], cos: ['Companies', 'All companies'], cats: ['Categories', 'All categories'], prems: ['Centre / premises', 'All centres & premises'], items: ['Bills', 'All bills'], status: ['Status', 'Any status'] };
-  function fSum(key) {
-    const sel = FR.f[key]; if (!sel.length) return FLAB[key][1];
+  function fSum(key, st = FR.f) {
+    const sel = st[key]; if (!sel.length) return FLAB[key][1];
     const names = filterOpts(key).filter((o) => !o.g && sel.map(String).includes(String(o.v))).map((o) => (key === 'prems' ? String(o.l).split(' · ')[0] : o.l));
     return names.length <= 3 ? names.join(', ') : `${FLAB[key][0]}: ${names.length}`;
   }
-  const filterSummary = () => Object.keys(FLAB).filter((k) => k !== 'years' && FR.f[k].length).map((k) => ` · ${fSum(k)}`).join('');
-  const filterBar = () => Object.keys(FLAB).map((k) => { const sel = FR.f[k].map(String);
-    return `<div class="bl-ms" data-ms="${k}"><button type="button" class="bl-ms-b ${sel.length ? 'on' : ''}" aria-haspopup="true"><span>${esc(fSum(k))}</span> ▾</button><div class="bl-ms-p" hidden>
+  const filterSummary = (st = FR.f) => Object.keys(FLAB).filter((k) => k !== 'years' && st[k]?.length).map((k) => ` · ${fSum(k, st)}`).join('');
+  const filterBar = (st = FR.f, keys = Object.keys(FLAB)) => keys.map((k) => { const sel = st[k].map(String);
+    return `<div class="bl-ms" data-ms="${k}"><button type="button" class="bl-ms-b ${sel.length ? 'on' : ''}" aria-haspopup="true"><span>${esc(fSum(k, st))}</span> ▾</button><div class="bl-ms-p" hidden>
       <div class="bl-ms-a"><b>${FLAB[k][0]}</b><button type="button" data-all>All</button><button type="button" data-done class="btn sm primary">Apply</button></div><div class="bl-ms-l">
       ${filterOpts(k).map((o) => (o.g ? `<label class="g"><input type="checkbox" data-grp="${esc(o.kids.join(','))}" ${o.kids.every((v) => sel.includes(String(v))) ? 'checked' : ''}> ${esc(o.l)}</label>`
         : `<label class="${o.ind ? 'ind' : ''} ${o.b ? 'b' : ''}"><input type="checkbox" value="${esc(o.v)}" ${sel.includes(String(o.v)) ? 'checked' : ''}> ${esc(o.l)}</label>`)).join('')}</div></div></div>`; }).join('');
-  function wireFilters(box, redraw) {
+  function wireFilters(box, redraw, st = FR.f) {
     if (!box) return;
     let open = null;
-    const apply = (ms) => { const k = ms.dataset.ms; const vals = [...ms.querySelectorAll('input[value]:checked')].map((x) => (k === 'months' ? Number(x.value) : x.value)); FR.f[k] = vals; open = null; redraw(); };
+    const apply = (ms) => { const k = ms.dataset.ms; const vals = [...ms.querySelectorAll('input[value]:checked')].map((x) => (k === 'months' ? Number(x.value) : x.value)); st[k] = vals; open = null; redraw(); };
     box.querySelectorAll('[data-ms]').forEach((ms) => {
       const pop = ms.querySelector('.bl-ms-p');
       ms.querySelector('.bl-ms-b').addEventListener('click', (e) => { e.stopPropagation(); const was = !pop.hidden; box.querySelectorAll('.bl-ms-p').forEach((x) => { x.hidden = true; }); if (open && open !== ms) apply(open); pop.hidden = was; open = was ? null : ms; if (was) apply(ms); });
@@ -929,9 +1133,11 @@
             <td>${esc(p.company_code || '')}</td><td class="num">${S.items.filter((i) => i.premises_id === p.id).length}</td><td>${p.active ? '' : '<span class="tag xs">not used</span>'}</td></tr>`).join('')}</tbody></table></div>`;
       } else if (FS.tab === 'cats') {
         h += `<div class="toolbar">${M ? `<button type="button" class="btn sm primary" data-cnew>${ic('plus')} New category</button>` : ''}<span class="muted small">Main categories (Rental, Utilities, Telco, Loans …) and their sub-categories. The type decides which details a bill asks for.</span></div>
-          <div class="table-wrap"><table class="data ${M ? 'click' : ''}"><thead><tr><th>Category</th><th>Type</th><th>Due day</th><th class="num">Remind (days before)</th><th>Usage unit</th><th class="num">Bills</th><th></th></tr></thead><tbody>
+          <div class="table-wrap"><table class="data ${M ? 'click' : ''}"><thead><tr><th>Category</th><th>Type</th><th>Bill cycle starts</th><th>Paid in</th><th>Due day</th><th class="num">Remind (days before)</th><th>Usage unit</th><th class="num">Bills</th><th></th></tr></thead><tbody>
           ${tops().map((t) => [t, ...subs(t.id)].map((c) => `<tr data-ct="${esc(c.id)}" class="${M ? 'click' : ''} ${c.active ? '' : 'muted'}"><td>${c.parent_id ? '<span class="bl-indent"></span>' : ''}<i class="bl-dot" style="background:${esc(c.color || colorOf(c.id))}"></i>${c.parent_id ? esc(c.name) : `<b>${esc(c.name)}</b>`}</td>
             <td>${esc((KINDS.find((k) => k[0] === c.kind) || [])[1] || c.kind)}</td>
+            <td>${c.cycle_day != null ? `day ${esc(c.cycle_day)}` : `<span class="muted small">${c.parent_id ? 'as main' : '—'}</span>`}</td>
+            <td>${c.pay_offset != null ? (c.pay_offset ? 'month after' : 'same month') : `<span class="muted small">${c.parent_id ? 'as main' : 'same month'}</span>`}</td>
             <td>${c.due_day != null ? esc(dueTxt(c.due_day).replace(' of the month', '')) : c.parent_id ? `<span class="muted small">as ${esc(IDX.cat.get(c.parent_id)?.name || '')}</span>` : '<span class="muted small">no fixed day</span>'}</td>
             <td class="num">${c.remind_days != null ? esc(c.remind_days) : `<span class="muted small">${c.parent_id ? 'as main' : `setting (${esc(set('remind_days', 7))})`}</span>`}</td><td>${esc(c.usage_unit || '')}</td><td class="num">${S.items.filter((i) => (c.parent_id ? i.category_id === c.id : top(i.category_id)?.id === c.id)).length}</td><td>${c.active ? '' : '<span class="tag xs">not used</span>'}</td></tr>`).join('')).join('')}</tbody></table></div>`;
       } else {
@@ -989,13 +1195,15 @@
         <label class="fld"><span>Colour in charts</span><select name="color">${PALETTE.map(([h, l]) => `<option value="${h}" ${String(c.color).toLowerCase() === h ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label class="fld"><span>Usage unit (utilities)</span><input name="unit" value="${esc(c.usage_unit || '')}" placeholder="kWh / m³"></label>
         <label class="fld"><span>Order</span><input name="sort" type="number" value="${esc(c.sort_order ?? 100)}"></label>
+        <label class="fld"><span>Bills paid in</span><select name="payin"><option value="" ${c.pay_offset == null ? 'selected' : ''}>${c.parent_id ? 'As the main category' : 'The same month as the bill'}</option><option value="0" ${c.pay_offset === 0 ? 'selected' : ''}>The same month as the bill</option><option value="1" ${c.pay_offset === 1 ? 'selected' : ''}>The month after the bill</option></select></label>
+        <label class="fld"><span>Billing cycle starts on day (bill issued about then; blank = ${c.parent_id ? 'as the main category' : 'end of the month'})</span><input name="cyc" type="number" min="1" max="31" value="${esc(c.cycle_day ?? '')}"></label>
         <label class="fld"><span>Default due day (1–31, 31 = end of the month; blank = ${c.parent_id ? 'as the main category' : 'no fixed day'})</span><input name="due" type="number" min="1" max="31" value="${esc(c.due_day ?? '')}"></label>
         <label class="fld"><span>Remind this many days before (blank = ${c.parent_id ? 'as the main category' : `the setting, ${esc(set('remind_days', 7))}`})</span><input name="rem" type="number" min="0" max="60" value="${esc(c.remind_days ?? '')}"></label>
-        <p class="muted small bl-span" style="margin:0">Bills in this category follow these unless a bill has its own due day or reminder.${c.id ? ` ${S.items.filter((i) => (i.category_id === c.id || IDX.cat.get(i.category_id)?.parent_id === c.id) && (i.due_day != null || i.remind_days != null)).length} bill(s) here have their own.` : ''}</p>
-        ${c.id ? '<div class="bl-span"><label class="chk"><input type="checkbox" name="apply"> Also make every bill in this category follow these (clears their own due day and reminder)</label></div>' : ''}
+        <p class="muted small bl-span" style="margin:0">Bills in this category follow these unless a bill has its own due day or reminder.${c.id ? ` ${S.items.filter((i) => (i.category_id === c.id || IDX.cat.get(i.category_id)?.parent_id === c.id) && (i.due_day != null || i.remind_days != null || i.cycle_day != null || i.pay_offset != null)).length} bill(s) here have their own.` : ''}</p>
+        ${c.id ? '<div class="bl-span"><label class="chk"><input type="checkbox" name="apply"> Also make every bill in this category follow these (clears their own due day, billing cycle, paid-in month and reminder)</label></div>' : ''}
         <div class="fld"><span>&nbsp;</span><label class="chk"><input type="checkbox" name="active" ${c.active !== false ? 'checked' : ''}> In use</label></div></div>`,
       onOk: async (f) => {
-        const id = await rpc('cms_bills_category_save', { p: { id: c.id || null, name: f.name.value, parent_id: f.parent.value, kind: f.kind.value, color: f.color.value, usage_unit: f.unit.value, sort_order: f.sort.value, active: f.active.checked, due_day: f.due.value, remind_days: f.rem.value } });
+        const id = await rpc('cms_bills_category_save', { p: { id: c.id || null, name: f.name.value, parent_id: f.parent.value, kind: f.kind.value, color: f.color.value, usage_unit: f.unit.value, sort_order: f.sort.value, active: f.active.checked, due_day: f.due.value, remind_days: f.rem.value, cycle_day: f.cyc.value, pay_offset: f.payin.value } });
         if (f.apply?.checked) { const n = await rpc('cms_bills_category_apply', { p_id: id, p_due: true, p_remind: true }); C.toast(`${n} bill(s) now follow the category`); }
       } });
   }
@@ -1011,13 +1219,18 @@
     if (r.overdue) t.push({ ic: 'wallet', tone: 'rose', title: `${r.overdue} company bill${r.overdue === 1 ? '' : 's'} overdue`, sub: 'Rent, utilities, telco or loans past the due day and not recorded as paid', href: '#/bills' });
     if (r.due_soon) t.push({ ic: 'wallet', tone: 'orange', title: `${r.due_soon} company bill${r.due_soon === 1 ? '' : 's'} due soon`, sub: 'Due within the reminder days', href: '#/bills' });
     if (r.renewals) t.push({ ic: 'calendar', tone: 'violet', title: `${r.renewals} tenancy / contract / loan ending soon`, sub: 'Renew, or plan the last payment', href: '#/bills/reports' });
+    (r.lines || []).forEach((l) => {
+      const mth = ml(l.period, true); const nm = String(l.cat || '').replace(/^.*\((.*)\)$/, '$1');
+      if (l.missing) t.push({ ic: 'file-check', tone: 'orange', title: `${mth} ${nm} bills: ${l.missing} of ${l.of} not updated in the system`, sub: 'Upload the bills or add them by hand', href: '#/bills/upload' });
+      if (l.unpaid) t.push({ ic: 'wallet', tone: 'blue', title: `${mth} ${nm} bills: ${l.unpaid} of ${l.of} not paid yet`, sub: 'Bills received, waiting for payment', href: '#/bills' });
+    });
     if (r.follow_ups) t.push({ ic: 'list', tone: 'blue', title: `${r.follow_ups} bill follow-up${r.follow_ups === 1 ? '' : 's'} due`, sub: 'Notes with a follow-up date today or earlier', href: '#/bills' });
     return t;
   });
   window.CMS_ON_LOGIN = (window.CMS_ON_LOGIN || []).concat(loadReminders);
 
   window.CMS_PAGES_EXTRA = Object.assign(window.CMS_PAGES_EXTRA || {}, {
-    bills: boardPage, 'bills/calendar': calendarPage, 'bills/reports': reportsPage, 'bills/budget': budgetPage, 'bills/setup': setupPage,
+    bills: boardPage, 'bills/calendar': calendarPage, 'bills/reports': reportsPage, 'bills/budget': budgetPage, 'bills/setup': setupPage, 'bills/upload': uploadPage,
   });
   // for tests
   window.CMS_BILLS_TEST = { dueIn, expectedAt, addM, barChart };
